@@ -641,7 +641,7 @@ ExitStatus Emulator::step() {
 
     if (trace_enabled_) {
         std::ostream& os = trace_file_.is_open() ? trace_file_ : std::cout;
-        os << "[" << std::setw(8) << rec.cycle << "] "
+        os << std::dec << std::right << "[" << std::setw(8) << rec.cycle << "] "
            << "PC=0x" << std::hex << std::setw(8) << std::setfill('0') << rec.pc << " "
            << "INSTR=0x" << std::setw(8) << rec.raw_instr << " "
            << std::setfill(' ') << std::left << std::setw(32) << rec.disasm;
