@@ -77,7 +77,7 @@ def parse_trace_file(path: str) -> List[CommitEvent]:
 def diff_traces(rtl_events: List[CommitEvent], golden_events: List[CommitEvent]) -> Tuple[bool, Optional[str]]:
     n = min(len(rtl_events), len(golden_events))
     if n == 0:
-        return True, "No events to compare."
+        return False, f"No comparable events (RTL={len(rtl_events)}, Golden={len(golden_events)})."
 
     for i in range(n):
         rtl = rtl_events[i]
@@ -124,7 +124,7 @@ def diff_traces(rtl_events: List[CommitEvent], golden_events: List[CommitEvent])
             return False, msg
 
     if len(rtl_events) != len(golden_events):
-        return True, f"Traces match up to {n} retired instructions. (Lengths: RTL={len(rtl_events)}, Golden={len(golden_events)})"
+        return False, f"Trace lengths differ after {n} matching instructions (RTL={len(rtl_events)}, Golden={len(golden_events)})."
 
     return True, f"All {n} instructions perfectly matched between RTL and Golden model."
 
