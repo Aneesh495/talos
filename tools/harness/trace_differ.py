@@ -41,7 +41,7 @@ def parse_trace_line(line: str) -> Optional[CommitEvent]:
     if not line or line.startswith("#") or line.startswith("="):
         return None
 
-    m = TRACE_REGEX.search(line)
+    m = TRACE_REGEX.fullmatch(line)
     if not m:
         return None
 
