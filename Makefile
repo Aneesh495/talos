@@ -18,6 +18,7 @@ GHDL        := $(shell which ghdl 2>/dev/null)
 
 RTL_SRC     := $(shell find rtl -name "*.vhd" | sort)
 SIM_SRC     := $(shell find sim -name "*.vhd" | sort)
+EMU_HEADERS := $(wildcard tools/emulator/*.hpp)
 
 .PHONY: all clean check test emu sim bench help
 
@@ -34,8 +35,8 @@ help:
 	@echo "  bench    : Run architectural performance benchmarks"
 	@echo "  clean    : Remove all intermediate artifacts and build outputs"
 
-$(BUILD_DIR):
-	@mkdir -p $(BUILD_DIR) $(BIN_DIR) $(OBJ_DIR)
+$(BIN_DIR):
+	@mkdir -p "$@"
 
 check:
 	@echo "[Talos] Running static verification and AST validation on VHDL sources..."
@@ -44,9 +45,9 @@ check:
 
 emu: $(BIN_DIR)/talos_emu
 
-$(BIN_DIR)/talos_emu: tools/emulator/talos_emu.cpp tools/emulator/talos_disasm.cpp tools/emulator/talos_elf.cpp | $(BUILD_DIR)
+$(BIN_DIR)/talos_emu: tools/emulator/talos_emu.cpp tools/emulator/talos_disasm.cpp tools/emulator/talos_elf.cpp $(EMU_HEADERS) | $(BIN_DIR)
 	@echo "[Talos] Compiling cycle-accurate C++20 golden architectural emulator..."
-	@$(CXX) $(CXXFLAGS) $^ -o $@
+	@$(CXX) $(CXXFLAGS) $(filter %.cpp,$^) -o $@
 	@echo "[Talos] Emulator binary built at $@"
 
 test: emu
