@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+      - run: python3 tools/harness/test_trace_differ.py
       - name: Install NVC
         run: |
           package=nvc_1.23.0-1_amd64_ubuntu-24.04.deb
