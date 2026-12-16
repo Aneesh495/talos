@@ -36,6 +36,9 @@ TRACE_REGEX = re.compile(
     r"\[\s*(\d+)\]\s+PC=0x([0-9a-fA-F]+)\s+INSTR=0x([0-9a-fA-F]+)\s+([a-zA-Z0-9_\.\s,\(\)\-]+?)(?:\s+([a-z0-9]+)=0x([0-9a-fA-F]+))?(?:\s+\[MEM\s+0x([0-9a-fA-F]+)=([0-9a-fA-F]+)\])?"
 )
 
+COMMIT_PREFIX = re.compile(r"^\[\s*\d+")
+
+
 def parse_trace_line(line: str) -> Optional[CommitEvent]:
     line = line.strip()
     if not line or line.startswith("#") or line.startswith("="):
@@ -43,6 +46,8 @@ def parse_trace_line(line: str) -> Optional[CommitEvent]:
 
     m = TRACE_REGEX.fullmatch(line)
     if not m:
+        if COMMIT_PREFIX.match(line):
+            raise ValueError("malformed commit record")
         return None
 
     cycle = int(m.group(1))
@@ -67,9 +72,12 @@ def parse_trace_line(line: str) -> Optional[CommitEvent]:
 
 def parse_trace_file(path: str) -> List[CommitEvent]:
     events = []
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            evt = parse_trace_line(line)
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for number, line in enumerate(f, 1):
+            try:
+                evt = parse_trace_line(line)
+            except ValueError as exc:
+                raise ValueError(f"{path}:{number}: {exc}") from exc
             if evt:
                 events.append(evt)
     return events
@@ -152,8 +160,12 @@ def main():
         print("Usage: trace_differ.py --rtl-trace <file> --golden-trace <file>")
         sys.exit(0)
 
-    rtl_events = parse_trace_file(args.rtl_trace)
-    golden_events = parse_trace_file(golden_trace_path)
+    try:
+        rtl_events = parse_trace_file(args.rtl_trace)
+        golden_events = parse_trace_file(golden_trace_path)
+    except (OSError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
 
     print(f"Parsed {len(rtl_events)} RTL commit events, {len(golden_events)} Golden commit events.")
 
