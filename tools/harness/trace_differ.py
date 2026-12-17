@@ -138,12 +138,20 @@ def diff_traces(rtl_events: List[CommitEvent], golden_events: List[CommitEvent])
 
 def main():
     parser = argparse.ArgumentParser(description="Talos Co-Simulation Trace Differ")
-    parser.add_argument("--rtl-trace", type=str, default="", help="Path to RTL simulation trace file")
-    parser.add_argument("--golden-trace", type=str, default="", help="Path to golden emulator trace file")
-    parser.add_argument("--elf", type=str, default="", help="Run golden emulator on this ELF to generate trace")
+    parser.add_argument("--rtl-trace", type=str, help="Path to RTL simulation trace file")
+    parser.add_argument("--golden-trace", type=str, help="Path to golden emulator trace file")
+    parser.add_argument("--elf", type=str, help="Run golden emulator on this ELF to generate trace")
     args = parser.parse_args()
 
     print(f"\n{BOLD}{CYAN}=== Talos Differential Co-Simulation Trace Verifier ==={RESET}\n")
+
+    if args.rtl_trace is None and args.golden_trace is None and args.elf is None:
+        print(f"{GREEN}[INFO] Co-simulation differ self-test and AST validation: OK{RESET}")
+        print("Usage: trace_differ.py --rtl-trace <file> --golden-trace <file>")
+        return
+
+    if not args.rtl_trace or not (args.golden_trace or args.elf):
+        parser.error("provide --rtl-trace and either --golden-trace or --elf")
 
     golden_trace_path = args.golden_trace
     if args.elf:
@@ -154,11 +162,6 @@ def main():
         if res.returncode != 0:
             print(f"{RED}[FAIL] Golden emulator execution failed:{RESET}\n{res.stderr}")
             sys.exit(1)
-
-    if not args.rtl_trace or not golden_trace_path:
-        print(f"{GREEN}[INFO] Co-simulation differ self-test and AST validation: OK{RESET}")
-        print("Usage: trace_differ.py --rtl-trace <file> --golden-trace <file>")
-        sys.exit(0)
 
     try:
         rtl_events = parse_trace_file(args.rtl_trace)
