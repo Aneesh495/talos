@@ -34,6 +34,32 @@ class TraceDifferTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn(f"{filename}:2: malformed commit record", result.stderr)
 
+    def test_partial_cli_invocation_is_not_a_self_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # A valid, harmless stand-in distinguishes wrong argument handling
+            # from a missing emulator tool.
+            emulator = Path(tmp, "bin", "talos_emu")
+            emulator.parent.mkdir()
+            emulator.write_text("#!/bin/sh\ntouch emulator-invoked\n", encoding="utf-8")
+            emulator.chmod(0o755)
+            for option in ("--rtl-trace", "--golden-trace", "--elf"):
+                with self.subTest(option=option):
+                    result = subprocess.run(
+                        [sys.executable, str(SCRIPT), option, "not-opened"], cwd=tmp,
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("--rtl-trace and either --golden-trace or --elf", result.stderr)
+                    self.assertNotIn("self-test", result.stdout)
+            self.assertFalse(Path(tmp, "emulator-invoked").exists())
+
+    def test_no_arguments_keeps_the_makefile_smoke(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT)], capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("self-test", result.stdout)
+
     def test_comment_and_banner_are_not_commit_records(self):
         result = self.compare("# a trace\n=== banner ===\n\n" + NOP, NOP)
         self.assertEqual(result.returncode, 0, result.stderr)
