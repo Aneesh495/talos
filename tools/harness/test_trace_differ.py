@@ -53,6 +53,39 @@ class TraceDifferTests(unittest.TestCase):
                     self.assertNotIn("self-test", result.stdout)
             self.assertFalse(Path(tmp, "emulator-invoked").exists())
 
+    def test_generated_trace_is_private_to_the_invocation(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            scratch = root / "scratch"
+            scratch.mkdir()
+            rtl = root / "rtl.trace"
+            rtl.write_text(NOP, encoding="utf-8")
+            fixture = root / "fixed.elf"
+            fixture.touch()
+            emulator = root / "bin" / "talos_emu"
+            emulator.parent.mkdir()
+            emulator.write_text(
+                f"#!{sys.executable}\n"
+                "from pathlib import Path\nimport sys\n"
+                "target = Path(sys.argv[sys.argv.index('--trace-file') + 1])\n"
+                "with Path('paths').open('a') as f: print(target, file=f)\n"
+                f"target.write_text({NOP!r}, encoding='utf-8')\n", encoding="utf-8",
+            )
+            emulator.chmod(0o700)
+            env = dict(os.environ, TMPDIR=str(scratch))
+            for _ in range(2):
+                run = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--rtl-trace", str(rtl), "--elf", str(fixture)],
+                    cwd=root, env=env, capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            paths = [Path(x) for x in (root / "paths").read_text().splitlines()]
+            self.assertEqual(len(set(paths)), 2)
+            self.assertTrue(all(path.is_relative_to(scratch) for path in paths))
+            self.assertFalse(any(path.exists() for path in paths))
+
     def test_no_arguments_keeps_the_makefile_smoke(self):
         result = subprocess.run(
             [sys.executable, str(SCRIPT)], capture_output=True, text=True, check=False,
