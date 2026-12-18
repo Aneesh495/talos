@@ -8,6 +8,7 @@ import sys
 import re
 import argparse
 import subprocess
+from tempfile import TemporaryDirectory
 from dataclasses import dataclass
 from typing import Optional, List, Tuple
 
@@ -153,19 +154,19 @@ def main():
     if not args.rtl_trace or not (args.golden_trace or args.elf):
         parser.error("provide --rtl-trace and either --golden-trace or --elf")
 
-    golden_trace_path = args.golden_trace
-    if args.elf:
-        # Run emulator to generate golden trace
-        golden_trace_path = "/tmp/talos_golden.trace"
-        cmd = ["./bin/talos_emu", "--elf", args.elf, "--trace-file", golden_trace_path]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            print(f"{RED}[FAIL] Golden emulator execution failed:{RESET}\n{res.stderr}")
-            sys.exit(1)
-
     try:
         rtl_events = parse_trace_file(args.rtl_trace)
-        golden_events = parse_trace_file(golden_trace_path)
+        if args.elf:
+            with TemporaryDirectory(prefix="talos-trace-") as scratch:
+                generated = f"{scratch}/golden.trace"
+                cmd = ["./bin/talos_emu", "--elf", args.elf, "--trace-file", generated]
+                res = subprocess.run(cmd, capture_output=True, text=True)
+                if res.returncode != 0:
+                    print(f"{RED}[FAIL] Golden emulator execution failed:{RESET}\n{res.stderr}")
+                    sys.exit(1)
+                golden_events = parse_trace_file(generated)
+        else:
+            golden_events = parse_trace_file(args.golden_trace)
     except (OSError, ValueError) as exc:
         print(exc, file=sys.stderr)
         sys.exit(1)
