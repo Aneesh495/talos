@@ -86,6 +86,15 @@ class TraceDifferTests(unittest.TestCase):
             self.assertTrue(all(path.is_relative_to(scratch) for path in paths))
             self.assertFalse(any(path.exists() for path in paths))
 
+    def test_golden_file_and_elf_cannot_be_combined(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--rtl-trace", "not-opened",
+             "--golden-trace", "also-not-opened", "--elf", "not-run"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("not allowed with", result.stderr)
+
     def test_no_arguments_keeps_the_makefile_smoke(self):
         result = subprocess.run(
             [sys.executable, str(SCRIPT)], capture_output=True, text=True, check=False,
