@@ -140,8 +140,9 @@ def diff_traces(rtl_events: List[CommitEvent], golden_events: List[CommitEvent])
 def main():
     parser = argparse.ArgumentParser(description="Talos Co-Simulation Trace Differ")
     parser.add_argument("--rtl-trace", type=str, help="Path to RTL simulation trace file")
-    parser.add_argument("--golden-trace", type=str, help="Path to golden emulator trace file")
-    parser.add_argument("--elf", type=str, help="Run golden emulator on this ELF to generate trace")
+    golden = parser.add_mutually_exclusive_group()
+    golden.add_argument("--golden-trace", type=str, help="Path to golden emulator trace file")
+    golden.add_argument("--elf", type=str, help="Run golden emulator on this ELF to generate trace")
     args = parser.parse_args()
 
     print(f"\n{BOLD}{CYAN}=== Talos Differential Co-Simulation Trace Verifier ==={RESET}\n")
