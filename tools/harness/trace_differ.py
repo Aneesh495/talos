@@ -47,7 +47,7 @@ def parse_trace_line(line: str) -> Optional[CommitEvent]:
 
     m = TRACE_REGEX.fullmatch(line)
     if not m:
-        if COMMIT_PREFIX.match(line):
+        if COMMIT_PREFIX.match(line) or (line.startswith("[") and ("PC=" in line or "INSTR=" in line)):
             raise ValueError("malformed commit record")
         return None
 

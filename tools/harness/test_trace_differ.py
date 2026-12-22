@@ -34,6 +34,16 @@ class TraceDifferTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn(f"{filename}:2: malformed commit record", result.stderr)
 
+    def test_corrupt_commit_cycle_and_disassembly_cannot_disappear(self):
+        for bad in ("[broken] PC=0x80000004 INSTR=0x00000013 nop",
+                    "[] PC=0x80000004 INSTR=0x00000013 nop",
+                    "[ x] PC=0x80000004 INSTR=0x00000013 nop",
+                    "[ 2] PC=0x80000004 INSTR=0x00000013    "):
+            with self.subTest(bad=bad):
+                result = self.compare(NOP + bad + "\n", NOP)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("rtl.trace:2: malformed commit record", result.stderr)
+
     def test_partial_cli_invocation_is_not_a_self_test(self):
         with tempfile.TemporaryDirectory() as tmp:
             # A valid, harmless stand-in distinguishes wrong argument handling
