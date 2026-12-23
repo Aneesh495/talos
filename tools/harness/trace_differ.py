@@ -60,6 +60,10 @@ def parse_trace_line(line: str) -> Optional[CommitEvent]:
     mem_addr = int(m.group(7), 16) if m.group(7) else None
     mem_data = int(m.group(8), 16) if m.group(8) else None
 
+    if any(value is not None and value > 0xffffffff
+           for value in (pc, raw_instr, rd_val, mem_addr, mem_data)):
+        raise ValueError("RV32 field out of range")
+
     return CommitEvent(
         cycle=cycle,
         pc=pc,

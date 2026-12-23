@@ -44,6 +44,24 @@ class TraceDifferTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("rtl.trace:2: malformed commit record", result.stderr)
 
+    def test_out_of_range_rv32_record_cannot_match_itself(self):
+        for bad in (
+            "[ 2] PC=0x100000000 INSTR=0x00000013 nop",
+            "[ 2] PC=0x80000004 INSTR=0x100000000 nop",
+            "[ 2] PC=0x80000004 INSTR=0x00000013 nop a0=0x100000000",
+            "[ 2] PC=0x80000004 INSTR=0x00000013 nop [MEM 0x100000000=00000001]",
+            "[ 2] PC=0x80000004 INSTR=0x00000013 nop [MEM 0x80001000=100000000]",
+        ):
+            with self.subTest(bad=bad):
+                trace = NOP + bad + "\n"
+                result = self.compare(trace, trace)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("rtl.trace:2: RV32 field out of range", result.stderr)
+
+    def test_maximum_rv32_fields_remain_valid(self):
+        trace = "[ 1] PC=0xffffffff INSTR=0xffffffff nop a0=0xffffffff [MEM 0xffffffff=ffffffff]\n"
+        self.assertEqual(self.compare(trace, trace).returncode, 0)
+
     def test_partial_cli_invocation_is_not_a_self_test(self):
         with tempfile.TemporaryDirectory() as tmp:
             # A valid, harmless stand-in distinguishes wrong argument handling
