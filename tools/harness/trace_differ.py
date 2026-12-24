@@ -84,6 +84,8 @@ def parse_trace_file(path: str) -> List[CommitEvent]:
             except ValueError as exc:
                 raise ValueError(f"{path}:{number}: {exc}") from exc
             if evt:
+                if events and evt.cycle < events[-1].cycle:
+                    raise ValueError(f"{path}:{number}: commit cycle moved backward")
                 events.append(evt)
     return events
 

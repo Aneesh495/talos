@@ -58,6 +58,16 @@ class TraceDifferTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("rtl.trace:2: RV32 field out of range", result.stderr)
 
+    def test_cycle_order_is_nondecreasing_with_dual_retirement_allowed(self):
+        second = "[ 1] PC=0x80000004 INSTR=0x00000013 nop\n"
+        third = "[ 2] PC=0x80000008 INSTR=0x00000013 nop\n"
+        valid = NOP + second + third
+        self.assertEqual(self.compare(valid, valid).returncode, 0)
+        backward = valid + "[ 1] PC=0x8000000c INSTR=0x00000013 nop\n"
+        result = self.compare(backward, backward)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("rtl.trace:4: commit cycle moved backward", result.stderr)
+
     def test_maximum_rv32_fields_remain_valid(self):
         trace = "[ 1] PC=0xffffffff INSTR=0xffffffff nop a0=0xffffffff [MEM 0xffffffff=ffffffff]\n"
         self.assertEqual(self.compare(trace, trace).returncode, 0)
