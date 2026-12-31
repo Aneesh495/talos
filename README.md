@@ -172,7 +172,7 @@ talos/
 
 ## Verification and Test Results
 
-The standard GitHub Actions workflow builds the C++ reference, analyzes and executes 14 NVC VHDL testbenches, and runs the trace-differ unit tests. The native core fixture checks ten architectural destination writes from a real address-indexed RV32IM ROM across two cache lines. The independent retirement oracle checks destination register and value, and the multiply/divide unit tests check simultaneous completion tags. See the [verification workflow](https://github.com/Aneesh495/talos/actions/workflows/verification.yml) for current results and [retirement and issue invariants](docs/retirement_and_issue.md) for exact coverage.
+The standard GitHub Actions workflow builds the C++ reference, analyzes and executes 14 NVC VHDL testbenches, and runs the trace-differ unit tests. The native core fixture checks 24 architectural destination writes from a real address-indexed RV32IM ROM across three instruction cache lines and five data-line refills, including dependent cache hits, aligned subword loads and overlapping distinct misses. The independent retirement oracle checks destination register and value, and the multiply/divide unit tests check simultaneous completion tags. See the [verification workflow](https://github.com/Aneesh495/talos/actions/workflows/verification.yml) for current results and [retirement and issue invariants](docs/retirement_and_issue.md) for exact coverage.
 
 ## Benchmark and synthesis status
 
