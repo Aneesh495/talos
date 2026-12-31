@@ -46,6 +46,9 @@ entity talos_rob is
         rob_has_space2      : out std_logic;
         alloc_idx0_out      : out std_logic_vector(INDEX_BITS-1 downto 0);
         alloc_idx1_out      : out std_logic_vector(INDEX_BITS-1 downto 0);
+        rob_empty           : out std_logic := '0';
+        commit_idx0         : out std_logic_vector(INDEX_BITS-1 downto 0) := (others => '0');
+        commit_idx1         : out std_logic_vector(INDEX_BITS-1 downto 0) := (others => '0');
 
         -- CDB Completion Snooping
         cdb_bus             : in  cdb_bus_t;
@@ -129,6 +132,7 @@ architecture rtl of talos_rob is
 
 begin
 
+    rob_empty <= '1' when count_reg = 0 else '0';
     rob_has_space1 <= '1' when count_reg <= DEPTH - 1 else '0';
     rob_has_space2 <= '1' when count_reg <= DEPTH - 2 else '0';
 
@@ -153,6 +157,8 @@ begin
             head_ptr          <= 0;
             tail_ptr          <= 0;
             count_reg         <= 0;
+            commit_idx0       <= (others => '0');
+            commit_idx1       <= (others => '0');
             commit_val0       <= '0';
             commit_rd_arch0   <= (others => '0');
             commit_rd_phys0   <= (others => '0');
@@ -274,6 +280,7 @@ begin
                         mispred_pc        <= next_rob(h0).target_pc;
                         mispred_ckpt_id   <= next_rob(h0).ckpt_id;
                         commit_val0       <= '1';
+                        commit_idx0       <= std_logic_vector(to_unsigned(h0, INDEX_BITS));
                         commit_rd_arch0   <= next_rob(h0).rd_arch;
                         commit_rd_phys0   <= next_rob(h0).rd_phys;
                         commit_old_phys0  <= next_rob(h0).old_rd_phys;
@@ -287,6 +294,7 @@ begin
                         -- Successful architectural commit of Head 0
                         commit0_ok        := true;
                         commit_val0       <= '1';
+                        commit_idx0       <= std_logic_vector(to_unsigned(h0, INDEX_BITS));
                         commit_rd_arch0   <= next_rob(h0).rd_arch;
                         commit_rd_phys0   <= next_rob(h0).rd_phys;
                         commit_old_phys0  <= next_rob(h0).old_rd_phys;
@@ -299,9 +307,11 @@ begin
 
                         -- Check Head 1 commit in parallel
                         if cur_count >= 1 and next_rob(h1).valid = '1' and next_rob(h1).complete = '1' and
-                           next_rob(h1).exception = '0' and next_rob(h1).mispredicted = '0' then
+                           next_rob(h1).exception = '0' and next_rob(h1).mispredicted = '0' and
+                           not (next_rob(h0).is_store = '1' and next_rob(h1).is_store = '1') then
                             commit1_ok        := true;
                             commit_val1       <= '1';
+                            commit_idx1       <= std_logic_vector(to_unsigned(h1, INDEX_BITS));
                             commit_rd_arch1   <= next_rob(h1).rd_arch;
                             commit_rd_phys1   <= next_rob(h1).rd_phys;
                             commit_old_phys1  <= next_rob(h1).old_rd_phys;

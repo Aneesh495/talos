@@ -61,11 +61,12 @@ begin
 
     rs_ready <= '1' when free_slots >= 1 else '0';
 
-    -- Address generation requires only base register (rs1) readiness
+    -- A store needs both its address and data operands before issue.
     process(rs_entries)
     begin
         for i in 0 to DEPTH-1 loop
-            if rs_entries(i).valid = '1' and rs_entries(i).rs1_ready = '1' then
+            if rs_entries(i).valid = '1' and rs_entries(i).rs1_ready = '1' and
+               (rs_entries(i).is_store = '0' or rs_entries(i).rs2_ready = '1') then
                 ready_to_issue(i) <= '1';
             else
                 ready_to_issue(i) <= '0';

@@ -50,6 +50,8 @@ entity talos_dcache is
         store_commit_adr: in  std_logic_vector(ADDR_WIDTH-1 downto 0);
         store_commit_dat: in  std_logic_vector(XLEN-1 downto 0);
         store_commit_msk: in  std_logic_vector(3 downto 0);
+        store_probe_adr : in  std_logic_vector(ADDR_WIDTH-1 downto 0) := (others => '0');
+        store_probe_hit : out std_logic := '0';
 
         -- MSHR Line Refill Write-Back Ingress
         refill_wr_val   : in  std_logic;
@@ -135,6 +137,21 @@ begin
         hit_found <= found;
         hit_way   <= way;
         hit_data  <= d;
+    end process;
+
+    -- A store must target a resident line until write allocation exists.
+    process(all)
+        variable idx : integer range 0 to SETS-1;
+        variable tag : std_logic_vector(TAG_BITS-1 downto 0);
+    begin
+        idx := to_integer(unsigned(store_probe_adr(INDEX_BITS+OFFSET_BITS-1 downto OFFSET_BITS)));
+        tag := store_probe_adr(ADDR_WIDTH-1 downto ADDR_WIDTH-TAG_BITS);
+        store_probe_hit <= '0';
+        for w in 0 to WAYS-1 loop
+            if valid_mem(idx)(w) = '1' and tag_mem(idx)(w) = tag then
+                store_probe_hit <= '1';
+            end if;
+        end loop;
     end process;
 
     -- Load Hit / Miss outputs

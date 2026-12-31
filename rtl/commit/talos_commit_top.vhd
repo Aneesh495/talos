@@ -42,6 +42,9 @@ entity talos_commit_top is
         rob_has_space2      : out std_logic;
         alloc_idx0_out      : out std_logic_vector(ROB_INDEX_BITS-1 downto 0);
         alloc_idx1_out      : out std_logic_vector(ROB_INDEX_BITS-1 downto 0);
+        rob_empty           : out std_logic := '0';
+        commit_idx0         : out std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
+        commit_idx1         : out std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
 
         -- CDB Completion Snooping
         cdb_bus             : in  cdb_bus_t;
@@ -137,6 +140,9 @@ begin
             rob_has_space2      => rob_has_space2,
             alloc_idx0_out      => alloc_idx0_out,
             alloc_idx1_out      => alloc_idx1_out,
+            rob_empty           => rob_empty,
+            commit_idx0         => commit_idx0,
+            commit_idx1         => commit_idx1,
             cdb_bus             => cdb_bus,
             branch_resolved     => branch_resolved,
             branch_rob_idx      => branch_rob_idx,

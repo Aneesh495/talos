@@ -49,6 +49,8 @@ entity talos_lsq is
         -- In-Order Store Retirement Interface (from ROB Commit)
         commit_store        : in  std_logic;
         commit_rob_idx      : in  std_logic_vector(ROB_INDEX_BITS-1 downto 0);
+        load_complete       : in  std_logic := '0';
+        load_complete_idx   : in  std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
 
         -- L1 Data Cache Write Interface (Retired Stores)
         dcache_wr_val       : out std_logic;
@@ -207,6 +209,15 @@ begin
                 fwd_cdb_val         <= '0';
                 mem_order_violation <= '0';
 
+                -- Completed loads no longer occupy the bounded queue.
+                if load_complete = '1' then
+                    for j in 0 to LQ_ENTRIES-1 loop
+                        if lq(j).valid = '1' and lq(j).rob_idx = load_complete_idx then
+                            lq(j).valid <= '0';
+                        end if;
+                    end loop;
+                end if;
+
                 -- 1. ALLOCATION FROM DISPATCH
                 if alloc_store = '1' and sq_has_free then
                     sq(sq_free_idx).valid      <= '1';
@@ -252,8 +263,13 @@ begin
                                 sq(i).addr_valid <= '1';
                                 sq(i).data_valid <= '1';
                                 sq(i).addr       <= agu_addr;
-                                sq(i).data       <= agu_data;
+                                sq(i).data       <= std_logic_vector(shift_left(unsigned(agu_data), offset * 8));
                                 sq(i).byte_mask  <= mask_calc;
+                                -- Store completion is a ROB receipt, not a register write.
+                                fwd_cdb_val     <= '1';
+                                fwd_cdb_tag     <= (others => '0');
+                                fwd_cdb_rob_idx <= agu_rob_idx;
+                                fwd_cdb_data    <= (others => '0');
                             end if;
                         end loop;
 
@@ -310,7 +326,8 @@ begin
                 -- 3. IN-ORDER STORE RETIREMENT TO D-CACHE
                 if commit_store = '1' then
                     for i in 0 to SQ_ENTRIES-1 loop
-                        if sq(i).valid = '1' and sq(i).rob_idx = commit_rob_idx then
+                        if sq(i).valid = '1' and sq(i).addr_valid = '1' and
+                           sq(i).data_valid = '1' and sq(i).rob_idx = commit_rob_idx then
                             dcache_wr_val  <= '1';
                             dcache_wr_addr <= sq(i).addr;
                             dcache_wr_data <= sq(i).data;
