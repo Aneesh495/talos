@@ -119,6 +119,13 @@ architecture rtl of talos_core is
     signal prf_rdata3         : std_logic_vector(XLEN-1 downto 0);
     signal prf_rdata4         : std_logic_vector(XLEN-1 downto 0);
     signal prf_rdata5         : std_logic_vector(XLEN-1 downto 0);
+    signal prf_rdata6         : std_logic_vector(XLEN-1 downto 0);
+    signal prf_rdata7         : std_logic_vector(XLEN-1 downto 0);
+    signal prf_rdata8         : std_logic_vector(XLEN-1 downto 0);
+    signal prf_rdata9         : std_logic_vector(XLEN-1 downto 0);
+    signal divider_busy       : std_logic;
+    signal mul_request        : std_logic;
+    signal div_request        : std_logic;
 
     -- Functional Unit Outputs
     signal alu0_res           : std_logic_vector(XLEN-1 downto 0);
@@ -215,6 +222,13 @@ begin
     alu0_final_res <= br_link_val when rs_alu_iss_pkt0.is_jump = '1' else alu0_res;
     alu0_src2      <= rs_alu_iss_pkt0.imm when rs_alu_iss_pkt0.use_imm = '1' else prf_rdata1;
     alu1_src2      <= rs_alu_iss_pkt1.imm when rs_alu_iss_pkt1.use_imm = '1' else prf_rdata3;
+
+    mul_request <= rs_md_iss_val when rs_md_iss_pkt.md_op = MD_MUL or
+                    rs_md_iss_pkt.md_op = MD_MULH or rs_md_iss_pkt.md_op = MD_MULHSU or
+                    rs_md_iss_pkt.md_op = MD_MULHU else '0';
+    div_request <= rs_md_iss_val when rs_md_iss_pkt.md_op = MD_DIV or
+                    rs_md_iss_pkt.md_op = MD_DIVU or rs_md_iss_pkt.md_op = MD_REM or
+                    rs_md_iss_pkt.md_op = MD_REMU else '0';
 
     br_resolved       <= rs_alu_iss_val0 and (rs_alu_iss_pkt0.is_branch or rs_alu_iss_pkt0.is_jump);
     br_rob_idx        <= rs_alu_iss_pkt0.rob_idx;
@@ -361,6 +375,7 @@ begin
             push_val  => rs_md_push_val,
             push_pkt  => rs_md_push_pkt,
             rs_ready  => rs_muldiv_ready,
+            divider_busy => divider_busy,
             cdb_bus   => cdb_bus,
             issue_val => rs_md_iss_val,
             issue_pkt => rs_md_iss_pkt
@@ -411,6 +426,14 @@ begin
             rdata4  => prf_rdata4,
             raddr5  => rs_mem_iss_pkt.rs2_phys,
             rdata5  => prf_rdata5,
+            raddr6  => rs_md_iss_pkt.rs1_phys,
+            rdata6  => prf_rdata6,
+            raddr7  => rs_md_iss_pkt.rs2_phys,
+            rdata7  => prf_rdata7,
+            raddr8  => rs_fpu_iss_pkt.rs1_phys,
+            rdata8  => prf_rdata8,
+            raddr9  => rs_fpu_iss_pkt.rs2_phys,
+            rdata9  => prf_rdata9,
             cdb_bus => cdb_bus
         );
 
@@ -461,10 +484,10 @@ begin
             clk         => clk,
             rst_n       => rst_n,
             flush       => br_mispred_val or trap_redir_val or mem_order_viol,
-            req_val     => rs_md_iss_val,
+            req_val     => mul_request,
             md_op       => rs_md_iss_pkt.md_op,
-            src1        => prf_rdata0,
-            src2        => prf_rdata1,
+            src1        => prf_rdata6,
+            src2        => prf_rdata7,
             rob_idx_in  => rs_md_iss_pkt.rob_idx,
             rd_phys_in  => rs_md_iss_pkt.rd_phys,
             resp_val    => mul_resp_val,
@@ -479,13 +502,13 @@ begin
             clk         => clk,
             rst_n       => rst_n,
             flush       => br_mispred_val or trap_redir_val or mem_order_viol,
-            req_val     => rs_md_iss_val,
+            req_val     => div_request,
             md_op       => rs_md_iss_pkt.md_op,
-            src1        => prf_rdata0,
-            src2        => prf_rdata1,
+            src1        => prf_rdata6,
+            src2        => prf_rdata7,
             rob_idx_in  => rs_md_iss_pkt.rob_idx,
             rd_phys_in  => rs_md_iss_pkt.rd_phys,
-            busy        => open,
+            busy        => divider_busy,
             resp_val    => div_resp_val,
             resp_res    => div_resp_res,
             rob_idx_out => div_rob_idx_out,
@@ -500,8 +523,8 @@ begin
             flush       => br_mispred_val or trap_redir_val or mem_order_viol,
             req_val     => rs_fpu_iss_val,
             fpu_op      => rs_fpu_iss_pkt.fpu_op,
-            src1        => prf_rdata0,
-            src2        => prf_rdata1,
+            src1        => prf_rdata8,
+            src2        => prf_rdata9,
             src3        => (others => '0'),
             rm          => "000",
             rob_idx_in  => rs_fpu_iss_pkt.rob_idx,

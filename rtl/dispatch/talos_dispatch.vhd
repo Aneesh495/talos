@@ -62,8 +62,10 @@ end entity talos_dispatch;
 
 architecture rtl of talos_dispatch is
 
+    signal ready0, ready1 : boolean;
     signal can_dispatch0 : boolean;
     signal can_dispatch1 : boolean;
+    signal bundle_accept : boolean;
 
     signal pkt0_dispatched : rename_pkt_t;
     signal pkt1_dispatched : rename_pkt_t;
@@ -89,15 +91,15 @@ begin
                     ok := true;
             end case;
         end if;
-        can_dispatch0 <= ok;
+        ready0 <= ok;
     end process;
 
     -- Check resource availability for Way 1
-    process(rename_bundle, can_dispatch0, rob_has_space2, rs_alu_ready, rs_muldiv_ready, rs_mem_ready, rs_fpu_ready, lsq_ready)
+    process(rename_bundle, ready0, rob_has_space2, rs_alu_ready, rs_muldiv_ready, rs_mem_ready, rs_fpu_ready, lsq_ready)
         variable ok : boolean;
     begin
         ok := false;
-        if can_dispatch0 and rename_bundle(1).valid = '1' and rob_has_space2 = '1' then
+        if ready0 and rename_bundle(1).valid = '1' and rob_has_space2 = '1' then
             case rename_bundle(1).fu_type is
                 when FU_ALU0 | FU_ALU1 | FU_BRANCH | FU_CSR =>
                     ok := (rs_alu_ready = '1');
@@ -111,12 +113,14 @@ begin
                     ok := true;
             end case;
         end if;
-        can_dispatch1 <= ok;
+        ready1 <= ok;
     end process;
 
-    -- Backpressure Rename stage if Way 0 cannot dispatch, or if Way 1 is valid but cannot dispatch
-    stall_rename <= '1' when (rename_bundle(0).valid = '1' and not can_dispatch0) or
-                             (rename_bundle(1).valid = '1' and can_dispatch0 and not can_dispatch1) else '0';
+    -- No partial bundle consumption: rename holds both lanes during stall.
+    bundle_accept <= ready0 and (rename_bundle(1).valid = '0' or ready1) and flush = '0';
+    can_dispatch0 <= bundle_accept;
+    can_dispatch1 <= bundle_accept and rename_bundle(1).valid = '1';
+    stall_rename <= '1' when rename_bundle(0).valid = '1' and not bundle_accept else '0';
 
     -- Attach allocated ROB and LSQ indices to dispatched packets
     process(rename_bundle, rob_alloc_idx0, lsq_alloc_idx0)

@@ -27,6 +27,7 @@ entity talos_rs_muldiv is
 
         -- CDB Snooping (Dynamic Wakeup)
         cdb_bus    : in  cdb_bus_t;
+        divider_busy : in std_logic := '0';
 
         -- Issue Port to Multiplier / Divider
         issue_val  : out std_logic;
@@ -61,13 +62,16 @@ begin
 
     rs_ready <= '1' when free_slots >= 1 else '0';
 
-    -- Evaluate readiness
-    process(rs_entries)
+    -- Evaluate readiness; preserve divider requests while it is busy.
+    process(rs_entries, divider_busy)
     begin
         for i in 0 to DEPTH-1 loop
             if rs_entries(i).valid = '1' and
                rs_entries(i).rs1_ready = '1' and
-               rs_entries(i).rs2_ready = '1' then
+               rs_entries(i).rs2_ready = '1' and
+               (divider_busy = '0' or
+                (rs_entries(i).md_op /= MD_DIV and rs_entries(i).md_op /= MD_DIVU and
+                 rs_entries(i).md_op /= MD_REM and rs_entries(i).md_op /= MD_REMU)) then
                 ready_to_issue(i) <= '1';
             else
                 ready_to_issue(i) <= '0';
