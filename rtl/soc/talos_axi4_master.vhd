@@ -70,7 +70,8 @@ end entity talos_axi4_master;
 
 architecture rtl of talos_axi4_master is
 
-    type rd_arb_state_t is (RD_IDLE, RD_BURST_DCACHE, RD_BURST_ICACHE);
+    type rd_arb_state_t is (RD_IDLE, RD_ADDRESS_DCACHE, RD_ADDRESS_ICACHE,
+                            RD_BURST_DCACHE, RD_BURST_ICACHE);
     signal rd_state : rd_arb_state_t := RD_IDLE;
 
     signal m2s_reg  : axi4_m2s_t := AXI4_M2S_INIT;
@@ -79,93 +80,73 @@ begin
 
     m_axi_m2s <= m2s_reg;
 
-    -- Read Address and Data Channel Arbitration (D-Cache has priority over I-Cache)
+    -- Latch the selected read request before exposing ARVALID. While the
+    -- external bus stalls, the owner and all address fields remain stable.
+    -- A cache sees ARREADY only on its actual external address handshake.
+    m2s_reg.arvalid <= '1' when rd_state = RD_ADDRESS_DCACHE or
+                               rd_state = RD_ADDRESS_ICACHE else '0';
+    dcache_arready <= m_axi_s2m.arready when rd_state = RD_ADDRESS_DCACHE else '0';
+    icache_arready <= m_axi_s2m.arready when rd_state = RD_ADDRESS_ICACHE else '0';
+
+    -- Direct response handshake: no extra unacknowledged pipeline register.
+    -- Only the selected cache receives RVALID; the downstream bus observes
+    -- that cache's RREADY. RLAST changes ownership only on a transferred beat.
+    m2s_reg.rready <= dcache_rready when rd_state = RD_BURST_DCACHE else
+                      icache_rready when rd_state = RD_BURST_ICACHE else '0';
+    dcache_rvalid <= m_axi_s2m.rvalid when rd_state = RD_BURST_DCACHE else '0';
+    icache_rvalid <= m_axi_s2m.rvalid when rd_state = RD_BURST_ICACHE else '0';
+    dcache_rdata <= m_axi_s2m.rdata;
+    icache_rdata <= m_axi_s2m.rdata;
+    dcache_rresp <= m_axi_s2m.rresp;
+    icache_rresp <= m_axi_s2m.rresp;
+    dcache_rlast <= m_axi_s2m.rlast when rd_state = RD_BURST_DCACHE else '0';
+    icache_rlast <= m_axi_s2m.rlast when rd_state = RD_BURST_ICACHE else '0';
+
     process(clk, rst_n)
     begin
         if rst_n = '0' then
-            rd_state              <= RD_IDLE;
-            m2s_reg.arvalid       <= '0';
-            m2s_reg.araddr        <= (others => '0');
-            m2s_reg.arlen         <= (others => '0');
-            m2s_reg.arsize        <= "010";
-            m2s_reg.arburst       <= AXI4_BURST_INCR;
-            m2s_reg.arid          <= (others => '0');
-            m2s_reg.rready        <= '0';
-            dcache_arready        <= '0';
-            icache_arready        <= '0';
-            dcache_rvalid         <= '0';
-            dcache_rdata          <= (others => '0');
-            dcache_rresp          <= (others => '0');
-            dcache_rlast          <= '0';
-            icache_rvalid         <= '0';
-            icache_rdata          <= (others => '0');
-            icache_rresp          <= (others => '0');
-            icache_rlast          <= '0';
+            rd_state <= RD_IDLE;
+            m2s_reg.araddr <= (others => '0');
+            m2s_reg.arlen <= (others => '0');
+            m2s_reg.arsize <= "010";
+            m2s_reg.arburst <= AXI4_BURST_INCR;
+            m2s_reg.arid <= (others => '0');
         elsif rising_edge(clk) then
-            dcache_rvalid  <= '0';
-            icache_rvalid  <= '0';
-            dcache_arready <= '0';
-            icache_arready <= '0';
-
             case rd_state is
                 when RD_IDLE =>
-                    m2s_reg.arvalid <= '0';
-                    m2s_reg.rready  <= '0';
-
                     if dcache_arvalid = '1' then
-                        -- Service D-Cache miss first
-                        m2s_reg.arid    <= "0001";
-                        m2s_reg.araddr  <= dcache_araddr;
-                        m2s_reg.arlen   <= dcache_arlen;
-                        m2s_reg.arsize  <= dcache_arsize;
+                        m2s_reg.arid <= "0001";
+                        m2s_reg.araddr <= dcache_araddr;
+                        m2s_reg.arlen <= dcache_arlen;
+                        m2s_reg.arsize <= dcache_arsize;
                         m2s_reg.arburst <= dcache_arburst;
-                        m2s_reg.arvalid <= '1';
-                        if m_axi_s2m.arready = '1' then
-                            dcache_arready  <= '1';
-                            m2s_reg.rready  <= '1';
-                            rd_state        <= RD_BURST_DCACHE;
-                        end if;
+                        rd_state <= RD_ADDRESS_DCACHE;
                     elsif icache_arvalid = '1' then
-                        -- Service I-Cache miss
-                        m2s_reg.arid    <= "0000";
-                        m2s_reg.araddr  <= icache_araddr;
-                        m2s_reg.arlen   <= icache_arlen;
-                        m2s_reg.arsize  <= icache_arsize;
+                        m2s_reg.arid <= "0000";
+                        m2s_reg.araddr <= icache_araddr;
+                        m2s_reg.arlen <= icache_arlen;
+                        m2s_reg.arsize <= icache_arsize;
                         m2s_reg.arburst <= icache_arburst;
-                        m2s_reg.arvalid <= '1';
-                        if m_axi_s2m.arready = '1' then
-                            icache_arready  <= '1';
-                            m2s_reg.rready  <= '1';
-                            rd_state        <= RD_BURST_ICACHE;
-                        end if;
+                        rd_state <= RD_ADDRESS_ICACHE;
                     end if;
-
+                when RD_ADDRESS_DCACHE =>
+                    if m_axi_s2m.arready = '1' then
+                        rd_state <= RD_BURST_DCACHE;
+                    end if;
+                when RD_ADDRESS_ICACHE =>
+                    if m_axi_s2m.arready = '1' then
+                        rd_state <= RD_BURST_ICACHE;
+                    end if;
                 when RD_BURST_DCACHE =>
-                    m2s_reg.arvalid <= '0';
-                    m2s_reg.rready  <= dcache_rready;
-                    if m_axi_s2m.rvalid = '1' then
-                        dcache_rvalid <= '1';
-                        dcache_rdata  <= m_axi_s2m.rdata;
-                        dcache_rresp  <= m_axi_s2m.rresp;
-                        dcache_rlast  <= m_axi_s2m.rlast;
-                        if m_axi_s2m.rlast = '1' then
-                            rd_state <= RD_IDLE;
-                        end if;
+                    if m_axi_s2m.rvalid = '1' and dcache_rready = '1' and
+                       m_axi_s2m.rlast = '1' then
+                        rd_state <= RD_IDLE;
                     end if;
-
                 when RD_BURST_ICACHE =>
-                    m2s_reg.arvalid <= '0';
-                    m2s_reg.rready  <= icache_rready;
-                    if m_axi_s2m.rvalid = '1' then
-                        icache_rvalid <= '1';
-                        icache_rdata  <= m_axi_s2m.rdata;
-                        icache_rresp  <= m_axi_s2m.rresp;
-                        icache_rlast  <= m_axi_s2m.rlast;
-                        if m_axi_s2m.rlast = '1' then
-                            rd_state <= RD_IDLE;
-                        end if;
+                    if m_axi_s2m.rvalid = '1' and icache_rready = '1' and
+                       m_axi_s2m.rlast = '1' then
+                        rd_state <= RD_IDLE;
                     end if;
-
             end case;
         end if;
     end process;

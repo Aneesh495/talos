@@ -68,7 +68,7 @@ The core executes the full RV32IMF unprivileged instruction set alongside Machin
 |            |            v                   v                             v           |
 |            |   +------------------+   +-------------------+      +----------------+   |
 |            |   | 64-Entry PRF     |   | 32-Entry ROB      |      | 8KB Non-Blk    |   |
-|            |   | (Unified 4R/2W)  |   | (In-Order Commit) |      | D-Cache + MSHR |   |
+|            |   | (Unified 6R/5W)  |   | (In-Order Commit) |      | D-Cache + MSHR |   |
 |            |   +------------------+   +-------------------+      +----------------+   |
 |            |                                |                             |           |
 |            +--------------------------------+                             |           |
@@ -144,7 +144,7 @@ talos/
 │   ├── dispatch/               # Dual-way dispatch unit and hazard arbitrator
 │   ├── rs/                     # Distributed reservation stations (ALU, MulDiv, Mem, FPU)
 │   ├── fu/                     # Dual ALU, Branch unit, Booth multiplier, Divider, FPU
-│   ├── prf/                    # 64-entry unified Physical Register File (4R/2W)
+│   ├── prf/                    # 64-entry unified Physical Register File (6R/5W)
 │   ├── memory/                 # LSQ, Store-Load crossbar, Disambiguation, MSHR, D-Cache
 │   ├── rob/                    # 32-entry circular Reorder Buffer with dual retirement
 │   ├── csr/                    # Machine-mode CSR bank and trap controller
