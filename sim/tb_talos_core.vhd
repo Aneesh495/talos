@@ -172,6 +172,39 @@ begin
     end process;
 
     process
+        alias md_push is << signal .tb_talos_core.dut.rs_md_push_val : std_logic >>;
+        alias md_push_pkt is << signal .tb_talos_core.dut.rs_md_push_pkt : rename_pkt_t >>;
+        alias md_issue is << signal .tb_talos_core.dut.rs_md_iss_val : std_logic >>;
+        alias md_issue_pkt is << signal .tb_talos_core.dut.rs_md_iss_pkt : rename_pkt_t >>;
+        alias mul_done is << signal .tb_talos_core.dut.mul_resp_val : std_logic >>;
+        alias div_done is << signal .tb_talos_core.dut.div_resp_val : std_logic >>;
+        alias decode is << signal .tb_talos_core.dut.decode_bundle : decode_bundle_t >>;
+        alias rename is << signal .tb_talos_core.dut.rename_bundle : rename_bundle_t >>;
+        alias stalled is << signal .tb_talos_core.dut.stall_rename : std_logic >>;
+    begin
+        wait until rising_edge(clk);
+        if rst_n = '1' and now < 1200 ns then
+            if decode(0).valid = '1' and decode(0).fu_type = FU_MULDIV then
+                report "MD decode0 pc=" & to_hstring(decode(0).pc) & " stall=" & std_logic'image(stalled);
+            end if;
+            if rename(0).valid = '1' and rename(0).fu_type = FU_MULDIV and stalled = '0' then
+                report "MD rename0 pc=" & to_hstring(rename(0).pc);
+            end if;
+            if md_push = '1' then
+                report "MD push pc=" & to_hstring(md_push_pkt.pc) &
+                    " op=" & muldiv_op_t'image(md_push_pkt.md_op) &
+                    " src=" & to_hstring(md_push_pkt.rs1_phys) & "/" & to_hstring(md_push_pkt.rs2_phys) &
+                    " ready=" & std_logic'image(md_push_pkt.rs1_ready) & std_logic'image(md_push_pkt.rs2_ready);
+            end if;
+            if md_issue = '1' then
+                report "MD issue pc=" & to_hstring(md_issue_pkt.pc) & " op=" & muldiv_op_t'image(md_issue_pkt.md_op);
+            end if;
+            if mul_done = '1' then report "MD multiply completion"; end if;
+            if div_done = '1' then report "MD divide completion"; end if;
+        end if;
+    end process;
+
+    process
     begin
         report "[TEST] Starting tb_talos_core addressed RV32IM retirement verification...";
         rst_n <= '0';
