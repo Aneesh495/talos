@@ -79,6 +79,13 @@ architecture rtl of talos_core is
     signal rs_mem_ready       : std_logic;
     signal rs_fpu_ready       : std_logic;
     signal lsq_ready          : std_logic;
+    signal lsq_capacity       : std_logic;
+    signal rob_empty          : std_logic;
+    signal store_pending      : std_logic := '0';
+    signal store_release      : std_logic := '0';
+    signal retired_store      : std_logic;
+    signal retired_store_idx  : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
+    signal commit_idx0, commit_idx1 : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
     signal lsq_alloc_idx      : std_logic_vector(SQ_INDEX_BITS-1 downto 0);
 
     signal rob_alloc_val0     : std_logic;
@@ -570,18 +577,48 @@ begin
             cdb_out        => cdb_bus
         );
 
+    -- Stores are conservatively serialized at dispatch: drain older ROB
+    -- entries first and block younger memory until the committed cache
+    -- write has crossed the LSQ and cache registers.
+    retired_store <= (commit_val0 and commit_is_store0) or (commit_val1 and commit_is_store1);
+    retired_store_idx <= commit_idx0 when commit_val0 = '1' and commit_is_store0 = '1' else commit_idx1;
+    lsq_ready <= lsq_capacity when store_pending = '0' and
+        (rob_empty = '1' or not ((rename_bundle(0).valid = '1' and rename_bundle(0).is_store = '1') or
+                                (rename_bundle(1).valid = '1' and rename_bundle(1).is_store = '1'))) else '0';
+
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            store_pending <= '0';
+            store_release <= '0';
+        elsif rising_edge(clk) then
+            if br_mispred_val = '1' or trap_redir_val = '1' or mem_order_viol = '1' then
+                store_pending <= '0';
+                store_release <= '0';
+            else
+                store_release <= retired_store;
+                if store_release = '1' then
+                    store_pending <= '0';
+                end if;
+                if rs_mem_push_val = '1' and rs_mem_push_pkt.is_store = '1' then
+                    store_pending <= '1';
+                end if;
+            end if;
+        end if;
+    end process;
+
     -- 17. Memory Subsystem
     u_mem : entity work.talos_mem_top
         port map (
             clk                 => clk,
             rst_n               => rst_n,
             flush               => br_mispred_val or trap_redir_val,
-            alloc_load          => lsq_alloc_val0 or lsq_alloc_val1,
-            alloc_store         => lsq_alloc_val0 or lsq_alloc_val1,
-            alloc_rob_idx       => rs_mem_iss_pkt.rob_idx,
-            alloc_rd_phys       => rs_mem_iss_pkt.rd_phys,
-            alloc_mem_op        => rs_mem_iss_pkt.mem_op,
-            lsq_ready           => lsq_ready,
+            alloc_load          => rs_mem_push_val and rs_mem_push_pkt.is_load,
+            alloc_store         => rs_mem_push_val and rs_mem_push_pkt.is_store,
+            alloc_rob_idx       => rs_mem_push_pkt.rob_idx,
+            alloc_rd_phys       => rs_mem_push_pkt.rd_phys,
+            alloc_mem_op        => rs_mem_push_pkt.mem_op,
+            lsq_ready           => lsq_capacity,
             alloc_sq_idx        => lsq_alloc_idx,
             agu_val             => rs_mem_iss_val,
             agu_is_store        => rs_mem_iss_pkt.is_store,
@@ -590,8 +627,8 @@ begin
             agu_rob_idx         => rs_mem_iss_pkt.rob_idx,
             agu_rd_phys         => rs_mem_iss_pkt.rd_phys,
             agu_mem_op          => rs_mem_iss_pkt.mem_op,
-            commit_store        => commit_is_store0 or commit_is_store1,
-            commit_rob_idx      => rob_alloc_idx0,
+            commit_store        => retired_store,
+            commit_rob_idx      => retired_store_idx,
             mem_cdb_val         => mem_cdb_val,
             mem_cdb_tag         => mem_cdb_tag,
             mem_cdb_rob_idx     => mem_cdb_rob_idx,
@@ -652,6 +689,9 @@ begin
             alloc_ckpt_id1       => rename_bundle(1).ckpt_id,
             rob_has_space1       => rob_has_space1,
             rob_has_space2       => rob_has_space2,
+            rob_empty            => rob_empty,
+            commit_idx0          => commit_idx0,
+            commit_idx1          => commit_idx1,
             alloc_idx0_out       => rob_alloc_idx0,
             alloc_idx1_out       => rob_alloc_idx1,
             cdb_bus              => cdb_bus,

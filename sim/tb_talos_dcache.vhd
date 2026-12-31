@@ -31,6 +31,9 @@ architecture sim of tb_talos_dcache is
     signal load_miss_val    : std_logic;
     signal load_miss_addr   : std_logic_vector(31 downto 0);
 
+    signal store_commit_val : std_logic := '0';
+    signal store_commit_dat : std_logic_vector(31 downto 0) := (others => '0');
+
     signal refill_wr_val    : std_logic := '0';
     signal refill_wr_addr   : std_logic_vector(31 downto 0) := (others => '0');
     signal refill_wr_data   : std_logic_vector(255 downto 0) := (others => '0');
@@ -65,10 +68,10 @@ begin
             load_miss_rob    => open,
             load_miss_tag    => open,
             load_miss_op     => open,
-            store_commit_val => '0',
-            store_commit_adr => (others => '0'),
-            store_commit_dat => (others => '0'),
-            store_commit_msk => (others => '0'),
+            store_commit_val => store_commit_val,
+            store_commit_adr => x"80001000",
+            store_commit_dat => store_commit_dat,
+            store_commit_msk => "1111",
             refill_wr_val    => refill_wr_val,
             refill_wr_addr   => refill_wr_addr,
             refill_wr_data   => refill_wr_data,
@@ -135,6 +138,33 @@ begin
         wait until rising_edge(clk);
         load_req_val <= '0';
         wait until rising_edge(clk);
+
+        -- A pipeline redirect must not invalidate a retired dirty line.
+        store_commit_val <= '1';
+        store_commit_dat <= x"CAFEBABE";
+        wait until rising_edge(clk);
+        store_commit_val <= '0';
+        flush <= '1';
+        wait until rising_edge(clk);
+        flush <= '0';
+        load_req_val <= '1';
+        load_addr <= x"80001000";
+        wait for 1 ns;
+        assert load_hit_val = '1' and load_hit_data = x"CAFEBABE"
+            report "Pipeline flush lost a committed dirty cache line" severity failure;
+
+        -- Also retain a committed write arriving on the flush edge itself.
+        load_req_val <= '0';
+        store_commit_val <= '1';
+        store_commit_dat <= x"DEADBEEF";
+        flush <= '1';
+        wait until rising_edge(clk);
+        store_commit_val <= '0';
+        flush <= '0';
+        load_req_val <= '1';
+        wait for 1 ns;
+        assert load_hit_val = '1' and load_hit_data = x"DEADBEEF"
+            report "Concurrent redirect suppressed an older retired cache write" severity failure;
 
         report "[PASS] tb_talos_dcache verification successful.";
         std.env.stop;

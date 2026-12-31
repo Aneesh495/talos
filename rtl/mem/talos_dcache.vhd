@@ -50,6 +50,8 @@ entity talos_dcache is
         store_commit_adr: in  std_logic_vector(ADDR_WIDTH-1 downto 0);
         store_commit_dat: in  std_logic_vector(XLEN-1 downto 0);
         store_commit_msk: in  std_logic_vector(3 downto 0);
+        store_probe_adr : in  std_logic_vector(ADDR_WIDTH-1 downto 0) := (others => '0');
+        store_probe_hit : out std_logic := '0';
 
         -- MSHR Line Refill Write-Back Ingress
         refill_wr_val   : in  std_logic;
@@ -137,6 +139,21 @@ begin
         hit_data  <= d;
     end process;
 
+    -- A store must target a resident line until write allocation exists.
+    process(all)
+        variable idx : integer range 0 to SETS-1;
+        variable tag : std_logic_vector(TAG_BITS-1 downto 0);
+    begin
+        idx := to_integer(unsigned(store_probe_adr(INDEX_BITS+OFFSET_BITS-1 downto OFFSET_BITS)));
+        tag := store_probe_adr(ADDR_WIDTH-1 downto ADDR_WIDTH-TAG_BITS);
+        store_probe_hit <= '0';
+        for w in 0 to WAYS-1 loop
+            if valid_mem(idx)(w) = '1' and tag_mem(idx)(w) = tag then
+                store_probe_hit <= '1';
+            end if;
+        end loop;
+    end process;
+
     -- Load Hit / Miss outputs
     process(load_req_val, hit_found, hit_data, load_op, load_rob_idx, load_rd_phys, load_addr)
         variable ext : std_logic_vector(31 downto 0);
@@ -197,16 +214,10 @@ begin
             evict_wr_addr <= (others => '0');
             evict_wr_data <= (others => '0');
         elsif rising_edge(clk) then
-            if flush = '1' then
-                for s in 0 to SETS-1 loop
-                    for w in 0 to WAYS-1 loop
-                        valid_mem(s)(w) <= '0';
-                        dirty_mem(s)(w) <= '0';
-                    end loop;
-                end loop;
-                evict_wr_val <= '0';
-            else
-                evict_wr_val <= '0';
+            -- A pipeline redirect discards speculative refill traffic, not
+            -- architectural data. A committed store remains authoritative
+            -- even when its registered write coincides with a redirect.
+            evict_wr_val <= '0';
 
                 -- 1. APPLY STORE COMMIT (Write-Back into matching line)
                 if store_commit_val = '1' then
@@ -223,7 +234,7 @@ begin
                 end if;
 
                 -- 2. APPLY REFILLED LINE FROM MSHR
-                if refill_wr_val = '1' then
+                if refill_wr_val = '1' and flush = '0' then
                     tree := plru_tree(rf_idx);
                     -- Determine victim way from Tree-PLRU
                     if tree(0) = '0' then
@@ -259,7 +270,6 @@ begin
                         when others => null;
                     end case;
                 end if;
-            end if;
         end if;
     end process;
 

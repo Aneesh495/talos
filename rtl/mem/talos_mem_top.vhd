@@ -87,6 +87,13 @@ end entity talos_mem_top;
 
 architecture rtl of talos_mem_top is
 
+    signal store_probe_hit : std_logic;
+    signal store_supported : std_logic;
+    signal store_aligned : std_logic;
+    signal store_fault_val : std_logic := '0';
+    signal store_fault_idx : std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
+    signal store_fault_cause : std_logic_vector(4 downto 0) := (others => '0');
+
     -- LSQ to D-Cache signals
     signal lsq_dcache_req_val : std_logic;
     signal lsq_dcache_req_adr : std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -153,6 +160,28 @@ architecture rtl of talos_mem_top is
 
 begin
 
+    store_aligned <= '1' when agu_mem_op = MEM_SB or
+        (agu_mem_op = MEM_SH and agu_addr(0) = '0') or
+        (agu_mem_op = MEM_SW and agu_addr(1 downto 0) = "00") else '0';
+    store_supported <= store_probe_hit and store_aligned;
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            store_fault_val <= '0';
+        elsif rising_edge(clk) then
+            store_fault_val <= '0';
+            if flush = '0' and agu_val = '1' and agu_is_store = '1' and store_supported = '0' then
+                store_fault_val <= '1';
+                store_fault_idx <= agu_rob_idx;
+                if store_aligned = '0' then
+                    store_fault_cause <= "00110"; -- store address misaligned
+                else
+                    store_fault_cause <= "00111"; -- write allocation is unsupported
+                end if;
+            end if;
+        end if;
+    end process;
+
     -- 1. Load-Store Queue (LSQ)
     u_lsq : entity work.talos_lsq
         port map (
@@ -166,7 +195,7 @@ begin
             alloc_mem_op        => alloc_mem_op,
             lsq_ready           => lsq_ready,
             alloc_sq_idx        => alloc_sq_idx,
-            agu_val             => agu_val,
+            agu_val             => agu_val and (not agu_is_store or store_supported),
             agu_is_store        => agu_is_store,
             agu_addr            => agu_addr,
             agu_data            => agu_data,
@@ -180,6 +209,8 @@ begin
             dcache_req_op       => lsq_dcache_req_op,
             commit_store        => commit_store,
             commit_rob_idx      => commit_rob_idx,
+            load_complete       => mem_cdb_val,
+            load_complete_idx   => mem_cdb_rob_idx,
             dcache_wr_val       => lsq_commit_wr_val,
             dcache_wr_addr      => lsq_commit_wr_adr,
             dcache_wr_data      => lsq_commit_wr_dat,
@@ -216,6 +247,8 @@ begin
             store_commit_adr => lsq_commit_wr_adr,
             store_commit_dat => lsq_commit_wr_dat,
             store_commit_msk => lsq_commit_wr_msk,
+            store_probe_adr  => agu_addr,
+            store_probe_hit  => store_probe_hit,
             refill_wr_val    => mshr_cache_wr_val,
             refill_wr_addr   => mshr_cache_wr_addr,
             refill_wr_data   => mshr_cache_wr_data,
@@ -256,14 +289,19 @@ begin
         );
 
     -- Multiplex CDB Load output: LSQ store forward, Cache hit, or MSHR refill
-    process(lsq_fwd_val, lsq_fwd_tag, lsq_fwd_rob, lsq_fwd_dat,
-            dcache_hit_val, dcache_hit_tag, dcache_hit_rob, dcache_hit_data,
-            mshr_cdb_val, mshr_cdb_tag, mshr_cdb_rob, mshr_cdb_data)
+    process(all)
     begin
         mem_cdb_exc       <= '0';
         mem_cdb_exc_cause <= (others => '0');
 
-        if lsq_fwd_val = '1' then
+        if store_fault_val = '1' then
+            mem_cdb_val       <= '1';
+            mem_cdb_tag       <= (others => '0');
+            mem_cdb_rob_idx   <= store_fault_idx;
+            mem_cdb_data      <= (others => '0');
+            mem_cdb_exc       <= '1';
+            mem_cdb_exc_cause <= store_fault_cause;
+        elsif lsq_fwd_val = '1' then
             mem_cdb_val     <= '1';
             mem_cdb_tag     <= lsq_fwd_tag;
             mem_cdb_rob_idx <= lsq_fwd_rob;

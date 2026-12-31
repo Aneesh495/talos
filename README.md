@@ -96,8 +96,8 @@ The RTL targets RV32IMF and machine-mode CSRs. The native integration oracle cur
 | **Integer Execution** | Dual ALU + Branch | Two single-cycle 32-bit ALUs; dedicated branch evaluator calculating direction and target. |
 | **Multiply / Divide** | Radix-4 + Non-restoring | Three registered multiply stages using sign extension and a signed RTL multiply; iterative divide/remainder. |
 | **Floating-Point Unit** | IEEE-754 Single | RTL arithmetic units and decoder; full IEEE-754 conformance not established. |
-| **Load-Store Queues** | 16 LQ / 16 SQ Entries | Decoupled queues with age-ordered store-to-load byte-level forwarding crossbar. |
-| **Memory Disambiguation** | Speculative Tracking | Detects out-of-order load-after-store ordering violations and triggers automated pipeline replays. |
+| **Load-Store Queues** | 16 LQ / 16 SQ Entries | Decoupled queues and a basic matching-address store-forwarding path; general age/byte ordering is not verified. |
+| **Memory Disambiguation** | Speculative Tracking | Experimental violation logic; the core conservatively serializes stores around retirement. |
 | **L1 Data Cache** | 8 KB, 4-Way Set-Assoc | 32-byte line, pseudo-LRU replacement tree, write-back with write-allocate. |
 | **MSHR Bank** | 4 Non-Blocking Entries | Supports hit-under-miss and miss-under-miss concurrency with secondary miss merging. |
 | **L1 Instruction Cache** | 8 KB, 2-Way Set-Assoc | 32-byte line, burst refill FSM interfacing system memory over AXI4. |
@@ -172,7 +172,7 @@ talos/
 
 ## Verification and Test Results
 
-The standard GitHub Actions workflow builds the C++ reference, analyzes and executes 14 NVC VHDL testbenches, and runs the trace-differ unit tests. The native core fixture checks 24 architectural destination writes from a real address-indexed RV32IM ROM across three instruction cache lines and five data-line refills, including dependent cache hits, aligned subword loads and overlapping distinct misses. The independent retirement oracle checks destination register and value, and the multiply/divide unit tests check simultaneous completion tags. See the [verification workflow](https://github.com/Aneesh495/talos/actions/workflows/verification.yml) for current results and [retirement and issue invariants](docs/retirement_and_issue.md) for exact coverage.
+The standard GitHub Actions workflow builds the C++ reference, analyzes and executes 14 NVC VHDL testbenches, and runs the trace-differ unit tests. The native core fixture checks 25 architectural destination writes from a real address-indexed RV32IM ROM across three instruction cache lines and five data-line refills, including dependent cache hits, aligned subword loads and overlapping distinct misses, and an aligned computed store to a warmed cache line with committed write and readback checks. Store dispatch drains older ROB entries and younger memory waits for cache publication; cold-store allocation, dirty eviction/writeback and general memory ordering remain incomplete. The independent retirement oracle checks destination register and value, and the multiply/divide unit tests check simultaneous completion tags. See the [verification workflow](https://github.com/Aneesh495/talos/actions/workflows/verification.yml) for current results and [retirement and issue invariants](docs/retirement_and_issue.md) for exact coverage.
 
 ## Benchmark and synthesis status
 
