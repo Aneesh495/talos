@@ -191,7 +191,16 @@ begin
             violation_rob_idx   <= (others => '0');
         elsif rising_edge(clk) then
             if flush = '1' then
+                dcache_wr_val <= '0';
                 for i in 0 to SQ_ENTRIES-1 loop
+                    if commit_store = '1' and sq(i).valid = '1' and sq(i).addr_valid = '1' and
+                       sq(i).data_valid = '1' and sq(i).rob_idx = commit_rob_idx then
+                        -- The retirement receipt belongs to an older instruction.
+                        dcache_wr_val  <= '1';
+                        dcache_wr_addr <= sq(i).addr;
+                        dcache_wr_data <= sq(i).data;
+                        dcache_wr_mask <= sq(i).byte_mask;
+                    end if;
                     if sq(i).committed = '0' then
                         sq(i).valid <= '0';
                     end if;
@@ -200,7 +209,6 @@ begin
                     lq(i).valid <= '0';
                 end loop;
                 dcache_req_val      <= '0';
-                dcache_wr_val       <= '0';
                 fwd_cdb_val         <= '0';
                 mem_order_violation <= '0';
             else

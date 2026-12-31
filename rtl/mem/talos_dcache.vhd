@@ -214,16 +214,10 @@ begin
             evict_wr_addr <= (others => '0');
             evict_wr_data <= (others => '0');
         elsif rising_edge(clk) then
-            if flush = '1' then
-                for s in 0 to SETS-1 loop
-                    for w in 0 to WAYS-1 loop
-                        valid_mem(s)(w) <= '0';
-                        dirty_mem(s)(w) <= '0';
-                    end loop;
-                end loop;
-                evict_wr_val <= '0';
-            else
-                evict_wr_val <= '0';
+            -- A pipeline redirect discards speculative refill traffic, not
+            -- architectural data. A committed store remains authoritative
+            -- even when its registered write coincides with a redirect.
+            evict_wr_val <= '0';
 
                 -- 1. APPLY STORE COMMIT (Write-Back into matching line)
                 if store_commit_val = '1' then
@@ -240,7 +234,7 @@ begin
                 end if;
 
                 -- 2. APPLY REFILLED LINE FROM MSHR
-                if refill_wr_val = '1' then
+                if refill_wr_val = '1' and flush = '0' then
                     tree := plru_tree(rf_idx);
                     -- Determine victim way from Tree-PLRU
                     if tree(0) = '0' then
@@ -276,7 +270,6 @@ begin
                         when others => null;
                     end case;
                 end if;
-            end if;
         end if;
     end process;
 
