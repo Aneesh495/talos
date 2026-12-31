@@ -35,7 +35,8 @@ architecture sim of tb_talos_core is
         x"10002583", x"00458613", x"00062683", x"00168713",
         x"FE560783", x"00364803", x"00261883", x"00265903",
         x"12278983", x"15198A13", x"000A1A83",
-        x"01EA2B03", x"03EA2B83", x"017B0C33");
+        x"01EA2B03", x"03EA2B83", x"017B0C33",
+        x"01862023", x"00062C83");
     constant expected : words_t := (
         x"00000005", x"00000007", x"0000000C", x"00000009",
         x"00000023", x"00000002", x"00000005", x"00000007",
@@ -43,7 +44,7 @@ architecture sim of tb_talos_core is
         x"00000118", x"0000011C", x"A1B2C3D4", x"A1B2C3D5",
         x"00000001", x"000000A1", x"FFFFA1B2", x"0000A1B2",
         x"FFFFFFF1", x"00000142", x"FFFF8123",
-        x"00001234", x"00003456", x"0000468A");
+        x"00001234", x"00003456", x"0000468A", x"0000468A");
 
     function instruction_at(addr : unsigned(31 downto 0)) return std_logic_vector is
         variable offset : unsigned(31 downto 0);
@@ -64,7 +65,7 @@ architecture sim of tb_talos_core is
         if addr = x"00000140" then return x"81237F07"; end if;
         if addr = x"00000160" then return x"00001234"; end if;
         if addr = x"00000180" then return x"00003456"; end if;
-        if addr >= x"00001000" and addr < x"00001060" then
+        if addr >= x"00001000" and addr < x"00001068" then
             offset := addr - unsigned'(x"00001000");
             return program(to_integer(offset(6 downto 2)));
         end if;
@@ -72,6 +73,8 @@ architecture sim of tb_talos_core is
     end function;
     signal finished : boolean := false;
     signal data_refills : natural := 0;
+    signal store_retired : boolean := false;
+    signal cache_write_seen : boolean := false;
 
 begin
 
@@ -202,6 +205,36 @@ begin
         end if;
     end process;
 
+    -- Retirement and cache-write receipts are separate: a forwarded load
+    -- alone cannot prove the store reached the committed cache state.
+    process
+        alias commit0 is << signal .tb_talos_core.dut.commit_val0 : std_logic >>;
+        alias commit1 is << signal .tb_talos_core.dut.commit_val1 : std_logic >>;
+        alias store0 is << signal .tb_talos_core.dut.commit_is_store0 : std_logic >>;
+        alias store1 is << signal .tb_talos_core.dut.commit_is_store1 : std_logic >>;
+        alias write_val is << signal .tb_talos_core.dut.u_mem.lsq_commit_wr_val : std_logic >>;
+        alias write_addr is << signal .tb_talos_core.dut.u_mem.lsq_commit_wr_adr : std_logic_vector(ADDR_WIDTH-1 downto 0) >>;
+        alias write_data is << signal .tb_talos_core.dut.u_mem.lsq_commit_wr_dat : std_logic_vector(XLEN-1 downto 0) >>;
+        alias write_mask is << signal .tb_talos_core.dut.u_mem.lsq_commit_wr_msk : std_logic_vector(3 downto 0) >>;
+    begin
+        wait until rising_edge(clk);
+        if rst_n = '1' then
+            if (commit0 = '1' and store0 = '1') or (commit1 = '1' and store1 = '1') then
+                assert not store_retired report "Store retired more than once" severity failure;
+                store_retired <= true;
+                report "Retired store to warmed cache line";
+            end if;
+            if write_val = '1' then
+                assert store_retired report "Store reached cache before retirement" severity failure;
+                assert not cache_write_seen report "Duplicate cache write" severity failure;
+                assert write_addr = x"0000011C" and write_data = x"0000468A" and write_mask = "1111"
+                    report "Committed store address/data/mask mismatch" severity failure;
+                cache_write_seen <= true;
+                report "Committed cache write 0000011C = 0000468A";
+            end if;
+        end if;
+    end process;
+
     process
         alias md_push is << signal .tb_talos_core.dut.rs_md_push_val : std_logic >>;
         alias md_push_pkt is << signal .tb_talos_core.dut.rs_md_push_pkt : rename_pkt_t >>;
@@ -245,12 +278,13 @@ begin
             wait until rising_edge(clk);
             if finished then
                 assert data_refills = 5 report "Expected five distinct cold data lines and no refill for dependent hit accesses" severity failure;
-                report "[PASS] tb_talos_core twenty-four architectural writes, five data refills and dependent subword cache hits match the reference.";
+                assert store_retired and cache_write_seen report "Missing committed cache store receipt" severity failure;
+                report "[PASS] tb_talos_core twenty-five register writes, five refills and committed warmed-line store readback match the reference.";
                 std.env.stop;
                 wait;
             end if;
         end loop;
-        assert false report "Addressed instruction sequence did not retire all twenty-four expected writes" severity failure;
+        assert false report "Addressed sequence did not retire all twenty-five expected writes and store" severity failure;
         wait;
     end process;
 
