@@ -152,7 +152,7 @@ def run_nvc_test(test, nvc, verbose=False):
             "name": test["name"],
             "status": "PASS",
             "time_ms": elapsed_ms,
-            "message": output if verbose else ""
+            "message": output if verbose else ("\n".join(line for line in output.splitlines() if "Retired x" in line) if test["name"] == "tb_talos_core" else "")
         }
     else:
         return {
@@ -181,8 +181,9 @@ def run_suite(tests, nvc, verbose=False):
             status_str = f"{GREEN}[PASS]{RESET}"
             time_str = f"({res['time_ms']:.1f} ms)"
             print(f"  {status_str} {name_str} {desc_str} {time_str}")
-            if verbose and res["message"]:
-                print(f"         {res['message']}")
+            if res["message"]:
+                for line in res["message"].splitlines():
+                    print(f"         {line}")
         elif res["status"] == "SKIP":
             skipped += 1
             status_str = f"{YELLOW}[SKIP]{RESET}"

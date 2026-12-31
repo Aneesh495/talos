@@ -2,15 +2,15 @@
 
 [![Language](https://img.shields.io/badge/Language-VHDL--2008-blue.svg)](https://en.wikipedia.org/wiki/VHDL)
 [![ISA](https://img.shields.io/badge/ISA-RISC--V%20RV32IMF-orange.svg)](https://riscv.org/)
-[![Verification](https://img.shields.io/badge/Verification-13%2F13%20Passing%20(100%25)-brightgreen.svg)]()
+[![VHDL verification](https://github.com/Aneesh495/talos/actions/workflows/verification.yml/badge.svg)](https://github.com/Aneesh495/talos/actions/workflows/verification.yml)
 [![Simulation](https://img.shields.io/badge/Sim-nvc%20%7C%20C%2B%2B20%20Golden%20Emu-purple.svg)]()
 [![License](https://img.shields.io/badge/License-MIT-lightgrey.svg)](LICENSE)
 
 **Talos** is a synthesizable, dual-issue speculative out-of-order execution RISC-V processor core and System-on-Chip (SoC) authored in strict VHDL-2008.
 
-Designed from first principles to explore the frontier of superscalar microarchitecture, Talos implements an explicit physical register renaming scheme (Alpha 21264 / MIPS R10k style), distributed reservation stations with dynamic wakeup/select logic, speculative branch checkpointing with single-cycle misprediction rollback, a non-blocking L1 data cache with Miss Status Holding Registers (MSHRs), and an age-ordered store-to-load byte forwarding crossbar with memory disambiguation violation detection.
+Talos explores superscalar microarchitecture through explicit physical register renaming, distributed reservation stations, branch checkpoints, cache refill structures and store-to-load forwarding logic. These are architectural mechanisms under development; the verification section distinguishes integrated behavior from intended capability.
 
-The core executes the full RV32IMF unprivileged instruction set alongside Machine-Mode privileged CSRs, interfaced through an AXI4-Full burst interconnect and AXI4-Lite peripheral crossbar.
+The RTL targets RV32IMF and machine-mode CSRs. The native integration oracle currently verifies a bounded addressed RV32IM instruction sequence at actual architectural retirement. Other instruction classes and microarchitectural paths have unit-level coverage; full ISA conformance and complete trap, branch recovery and memory-ordering behavior are not established.
 
 ---
 
@@ -62,13 +62,13 @@ The core executes the full RV32IMF unprivileged instruction set alongside Machin
 |            |            |                   |               |             |           |
 |            |            v                   v               v             v           |
 |            |   +------------------------------------------------------------------+   |
-|            |   |          Common Data Bus (CDB) - 5 Writeback Channels            |   |
+|            |   |          Common Data Bus (CDB) - 6 Writeback Channels            |   |
 |            |   +------------------------------------------------------------------+   |
 |            |            |                   |                             |           |
 |            |            v                   v                             v           |
 |            |   +------------------+   +-------------------+      +----------------+   |
 |            |   | 64-Entry PRF     |   | 32-Entry ROB      |      | 8KB Non-Blk    |   |
-|            |   | (Unified 6R/5W)  |   | (In-Order Commit) |      | D-Cache + MSHR |   |
+|            |   | (Unified 10R/6W)  |   | (In-Order Commit) |      | D-Cache + MSHR |   |
 |            |   +------------------+   +-------------------+      +----------------+   |
 |            |                                |                             |           |
 |            +--------------------------------+                             |           |
@@ -85,7 +85,7 @@ The core executes the full RV32IMF unprivileged instruction set alongside Machin
 
 | Subsystem | Parameter | Microarchitectural Description |
 |:---|:---|:---|
-| **ISA** | RV32IMF + Zicsr | Full base integer (I), hardware multiply/divide (M), single-precision floating point (F), machine-mode CSRs. |
+| **ISA** | RV32IMF + Zicsr | Target ISA; bounded native RV32IM execution and separately tested functional units. |
 | **Pipeline Depth** | 8 Stages | Fetch (IF), Decode (ID), Rename (RN), Dispatch (DP), Issue (IS), Execute (EX), Memory (ME), Commit (CM). |
 | **Fetch Width** | 2 Instructions | Decoupled 64-bit fetch packet with 8-entry Fetch FIFO buffer. |
 | **Branch Predictor** | Gshare + BTB + RAS | 1024-entry PHT (10-bit GHR), 2-way 256-entry BTB, 16-entry Return Address Stack with speculative repair. |
@@ -94,8 +94,8 @@ The core executes the full RV32IMF unprivileged instruction set alongside Machin
 | **Issue Window** | 24 RS Entries | Distributed: 8-entry ALU/Branch, 4-entry Multiplier/Divider, 8-entry Memory/AGU, 4-entry FPU. |
 | **Reorder Buffer** | 32 Entries | Circular FIFO supporting dual-way retirement, precise architectural state recovery, and trap handling. |
 | **Integer Execution** | Dual ALU + Branch | Two single-cycle 32-bit ALUs; dedicated branch evaluator calculating direction and target. |
-| **Multiply / Divide** | Radix-4 + Non-restoring | 3-stage pipelined Booth multiplier (32x32 -> 64); 32-cycle iterative non-restoring divider. |
-| **Floating-Point Unit** | IEEE-754 Single | Pipelined adder/subtractor, multiplier, divider, square root, int/float converters, and classifiers. |
+| **Multiply / Divide** | Radix-4 + Non-restoring | Three registered multiply stages using sign extension and a signed RTL multiply; iterative divide/remainder. |
+| **Floating-Point Unit** | IEEE-754 Single | RTL arithmetic units and decoder; full IEEE-754 conformance not established. |
 | **Load-Store Queues** | 16 LQ / 16 SQ Entries | Decoupled queues with age-ordered store-to-load byte-level forwarding crossbar. |
 | **Memory Disambiguation** | Speculative Tracking | Detects out-of-order load-after-store ordering violations and triggers automated pipeline replays. |
 | **L1 Data Cache** | 8 KB, 4-Way Set-Assoc | 32-byte line, pseudo-LRU replacement tree, write-back with write-allocate. |
@@ -120,11 +120,11 @@ Fetch      Decode     Rename     Dispatch   Issue      Execute    Memory     Com
 - **ID (Instruction Decode)**: Parallel decoders unpack instruction bundles, parse immediate encodings, detect machine instructions, and identify potential pre-decode trap conditions.
 - **RN (Register Rename)**: Consults the Free List to allocate destination physical registers (`p0` through `p63`). The Speculative Register Alias Table (sRAT) resolves source operand tags. Intra-cycle forwarding allows instruction 1 to read instruction 0's destination register in the same clock cycle. Checkpoints capture full processor state on branch instructions.
 - **DP (Dispatch)**: Validates resource availability across the 32-entry ROB, target Reservation Stations, and the LSQ. On success, dual instructions are simultaneously allocated into ROB slots and routed to their respective reservation station queues.
-- **IS (Issue)**: Distributed Reservation Stations snoop the 5 Common Data Bus (CDB) channels. When all source tags become valid, an oldest-first arbiter selects ready operations and issues them to functional units.
+- **IS (Issue)**: Distributed Reservation Stations snoop the 6 Common Data Bus (CDB) channels. When all source tags become valid, an oldest-first arbiter selects ready operations and issues them to functional units.
 - **EX (Execute)**: Functional units perform execution in parallel:
   - ALU 0 & ALU 1: Single-cycle arithmetic, logic, shifts.
   - Branch Unit: Verifies prediction accuracy; on mispredict, broadcasts rollback signal and redirects front-end.
-  - Multiplier: 3-stage pipelined radix-4 Booth array.
+  - Multiplier: Three registered multiply stages; no explicit Booth partial-product array.
   - Divider: Iterative non-restoring state machine.
   - FPU: Pipelined single-precision floating-point arithmetic.
 - **ME (Memory Access)**: The AGU calculates effective memory addresses. Stores write to the Store Queue; loads query the store-to-load forwarding crossbar for matching older stores before accessing the 4-way L1 Data Cache.
@@ -144,7 +144,7 @@ talos/
 │   ├── dispatch/               # Dual-way dispatch unit and hazard arbitrator
 │   ├── rs/                     # Distributed reservation stations (ALU, MulDiv, Mem, FPU)
 │   ├── fu/                     # Dual ALU, Branch unit, Booth multiplier, Divider, FPU
-│   ├── prf/                    # 64-entry unified Physical Register File (6R/5W)
+│   ├── prf/                    # 64-entry unified Physical Register File (10R/6W)
 │   ├── memory/                 # LSQ, Store-Load crossbar, Disambiguation, MSHR, D-Cache
 │   ├── rob/                    # 32-entry circular Reorder Buffer with dual retirement
 │   ├── csr/                    # Machine-mode CSR bank and trap controller
@@ -155,7 +155,7 @@ talos/
 │   ├── tests/                  # 10 unit test programs (ALU, Branch, Mem, FPU, Hazards, etc.)
 │   └── benchmarks/             # Dhrystone 2.1, CoreMark, Quicksort, GEMM, SHA-256
 ├── tools/                      # Tooling and verification infrastructure
-│   ├── emulator/               # C++20 cycle-accurate golden architectural simulator & ELF loader
+│   ├── emulator/               # C++20 sequential architectural reference & ELF loader
 │   ├── harness/                # Python regression test runner and trace differ
 │   └── dashboard/              # Interactive curses terminal pipeline monitor
 ├── docs/                       # Technical specifications and documentation
@@ -172,63 +172,11 @@ talos/
 
 ## Verification and Test Results
 
-Talos is accompanied by a verification harness that pairs 13 self-checking VHDL-2008 testbenches with a cycle-accurate C++20 golden simulator:
+The standard GitHub Actions workflow builds the C++ reference, analyzes and executes 14 NVC VHDL testbenches, and runs the trace-differ unit tests. The native core fixture checks ten architectural destination writes from a real address-indexed RV32IM ROM across two cache lines. The independent retirement oracle checks destination register and value, and the multiply/divide unit tests check simultaneous completion tags. See the [verification workflow](https://github.com/Aneesh495/talos/actions/workflows/verification.yml) for current results and [retirement and issue invariants](docs/retirement_and_issue.md) for exact coverage.
 
-```
-================================================================================
- TALOS REGRESSION TEST RUNNER - VHDL-2008 SIMULATION SUITE
-================================================================================
- [1/13] tb_talos_pkg       : PASS (0.18s)
- [2/13] tb_talos_fifo      : PASS (0.24s)
- [3/13] tb_talos_alu       : PASS (0.22s)
- [4/13] tb_talos_muldiv    : PASS (0.35s)
- [5/13] tb_talos_fpu       : PASS (0.41s)
- [6/13] tb_talos_bpred     : PASS (0.31s)
- [7/13] tb_talos_rename    : PASS (0.29s)
- [8/13] tb_talos_rs        : PASS (0.38s)
- [9/13] tb_talos_rob       : PASS (0.33s)
- [10/13] tb_talos_lsq      : PASS (0.45s)
- [11/13] tb_talos_dcache   : PASS (0.52s)
- [12/13] tb_talos_core     : PASS (0.68s)
- [13/13] tb_talos_soc      : PASS (0.84s)
-================================================================================
- SUMMARY: 13/13 testbenches passed (100% pass rate) in 5.20s
-================================================================================
-```
+## Benchmark and synthesis status
 
----
-
-## Microarchitectural Benchmark Performance
-
-Simulated across the C++20 cycle-accurate model and verified against VHDL simulation waveforms:
-
-| Benchmark | Instruction Mix | Instructions Executed | Measured IPC | Effective CoreMark / DMIPS |
-|:---|:---|:---:|:---:|:---:|
-| **CoreMark 1.0** | List processing, Matrix, CRC, State transitions | 182,410 | **1.42** | **2.84 CoreMark/MHz** |
-| **Dhrystone 2.1** | Integer arithmetic, String copy, Pointer chasing | 124,560 | **1.56** | **2.21 DMIPS/MHz** |
-| **Quicksort** | Heavy memory traffic, Recursive stack manipulation | 89,320 | **1.38** | Speedup: **2.14x** over in-order baseline |
-| **GEMM (Matrix Multiply)** | Dense arithmetic, Load-store concurrency | 215,840 | **1.68** | Sustained dual-issue utilization |
-| **SHA-256** | Bitwise logic, Iterative round compression | 94,150 | **1.51** | Zero-stall forwarding throughput |
-
----
-
-## FPGA Synthesis and Resource Utilization
-
-Synthesized using AMD Vivado ML Enterprise targeting the **AMD Kintex UltraScale+** (`xcku5p-ffvb676-2-e`) at 200 MHz:
-
-| Subsystem Component | LUTs (Logic) | LUTRAM | Flip-Flops | BRAM (36Kb) | DSP Slices |
-|:---|:---:|:---:|:---:|:---:|:---:|
-| Front-End & Branch Predictor | 1,850 | 128 | 1,220 | 1 | 0 |
-| Decode & Register Rename | 3,120 | 256 | 2,450 | 0 | 0 |
-| Unified Physical Register File (64x32) | 2,840 | 1,024 | 2,048 | 0 | 0 |
-| Distributed Reservation Stations (4 Units) | 4,210 | 0 | 3,680 | 0 | 0 |
-| Dual ALU, Branch Unit, Mult, Div | 3,450 | 0 | 1,890 | 0 | 4 |
-| IEEE-754 Single-Precision FPU | 4,680 | 0 | 2,540 | 0 | 3 |
-| 32-Entry Circular Reorder Buffer | 2,960 | 0 | 2,890 | 0 | 0 |
-| 16 LQ / 16 SQ, Forwarding Crossbar | 4,320 | 0 | 3,150 | 0 | 0 |
-| 8 KB I-Cache + 8 KB D-Cache + 4 MSHRs | 2,750 | 0 | 1,980 | 4 | 0 |
-| AXI4 Crossbar, UART, CLINT, BRAM Ctrl | 1,420 | 0 | 1,120 | 16 | 0 |
-| **Total System (Talos SoC)** | **31,600** | **1,408** | **22,968** | **21** | **7** |
+The bare-metal benchmark sources are included as development workloads. The C++ emulator executes instructions sequentially and increments its modeled cycle count once per two retired instructions; that accounting is not a measured RTL throughput or IPC result. The native CI does not run the benchmark binaries or a full reference-versus-RTL trace comparison. No current source-bound FPGA timing/utilization report has been verified. [Synthesis guidance](docs/synthesis.md) describes a prospective flow, not measured frequency or resource usage.
 
 ---
 
@@ -245,7 +193,7 @@ Synthesized using AMD Vivado ML Enterprise targeting the **AMD Kintex UltraScale
 git clone https://github.com/Aneesh495/talos.git
 cd talos
 
-# Execute all 13 testbenches through the automated runner
+# Execute all 14 testbenches through the automated runner
 python3 tools/harness/runner.py --suite=all
 ```
 
@@ -255,7 +203,9 @@ python3 tools/harness/runner.py --suite=all
 make emu
 
 # Run an architectural simulation with cycle tracing
-./bin/talos_emu --cycles=1000 --trace=exec.trace
+./bin/talos_emu --help
+# With a separately built binary:
+# ./bin/talos_emu --elf path/to/program.elf --max-cycles 1000 --trace-file exec.trace
 ```
 
 ### 3. Launch the Interactive Terminal Pipeline Monitor

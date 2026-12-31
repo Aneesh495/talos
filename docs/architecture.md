@@ -1,12 +1,12 @@
 # Talos Microarchitecture: System Architecture and Specification
 
-Talos is a synthesizable, dual-issue speculative out-of-order execution processor core implementing the RISC-V RV32IMF instruction set architecture in strict VHDL-2008. The microarchitecture employs explicit register renaming with a unified physical register file (MIPS R10k / Alpha 21264 style), distributed reservation stations, a circular reorder buffer supporting precise architectural exceptions, speculative branch checkpointing, and a high-performance non-blocking memory subsystem with store-to-load forwarding and miss status holding registers (MSHRs).
+Talos is a synthesizable, dual-issue speculative out-of-order execution processor core targeting the RISC-V RV32IMF instruction set architecture in strict VHDL-2008. The microarchitecture employs explicit register renaming with a unified physical register file (MIPS R10k / Alpha 21264 style), distributed reservation stations, a circular reorder buffer supporting precise architectural exceptions, speculative branch checkpointing, and a high-performance non-blocking memory subsystem with store-to-load forwarding and miss status holding registers (MSHRs).
 
 ---
 
 ## 1. Architectural Highlights
 
-- **Instruction Set**: RISC-V RV32IMF (User-level ISA version 20191213) plus Machine-Mode Privileged Architecture (version 20211203) with full Zicsr control/status register support.
+- **Instruction Set**: RISC-V RV32IMF (User-level ISA version 20191213) plus Machine-Mode Privileged Architecture (version 20211203) as the design target; full architectural conformance remains unverified.
 - **Fetch Width**: Dual-instruction (64-bit) decoupled fetch with 8-entry instruction fetch queue.
 - **Branch Prediction**:
   - Combined Gshare dynamic two-level predictor (1024-entry pattern history table, 10-bit global history register).
@@ -14,14 +14,14 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
   - 16-entry Return Address Stack (RAS) with speculative top-of-stack recovery.
 - **Execution Paradigm**: Out-of-order execution with in-order retirement using an explicit Physical Register File (PRF).
 - **Register Renaming**: Speculative Register Alias Table (RAT) supporting intra-cycle dual-instruction RAW forwarding and 8-entry snapshot checkpoints for single-cycle branch misprediction recovery.
-- **Physical Register File**: 64 physical registers (32 architectural baseline + 32 speculative in-flight registers) with multi-port write bypass.
+- **Physical Register File**: 64 physical registers (32 architectural baseline + 32 speculative in-flight registers) with ten combinational read ports and six CDB bypass/write channels.
 - **Execution Windows**:
   - 32-entry circular Reorder Buffer (ROB) supporting dual-instruction in-order commit.
   - Distributed reservation stations: 8-entry ALU/Branch, 4-entry Multiplier/Divider, 8-entry Memory, 4-entry Floating-Point Unit.
 - **Functional Units**:
   - Two 32-bit single-cycle integer ALUs.
   - Dedicated Branch Resolution Unit.
-  - 3-stage pipelined radix-4 Booth multiplier.
+  - Three registered stages with a signed RTL multiply.
   - Non-restoring iterative integer hardware divider.
   - Pipelined IEEE-754 single-precision floating-point unit (FADD, FSUB, FMUL, FDIV, FSQRT, conversions, comparisons).
 - **Memory Subsystem**:
@@ -85,7 +85,7 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
 |            |                                 v                                        |
 |            |                   +---------------------------+                          |
 |            |                   | Common Data Bus Arbiter   |                          |
-|            |                   | (5-Channel CDB Broadcast) |                          |
+|            |                   | (6-Channel CDB Broadcast) |                          |
 |            |                   +---------------------------+                          |
 |            |                      |          |         |                              |
 |            |       +--------------+          |         +-------------+                |
