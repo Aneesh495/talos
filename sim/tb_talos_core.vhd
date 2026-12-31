@@ -27,16 +27,22 @@ architecture sim of tb_talos_core is
     signal m_axi_s2m : axi4_s2m_t;
 
     type words_t is array (natural range <>) of std_logic_vector(31 downto 0);
-    -- Independent RV32I reference: x1=5, x2=7, x3=x1+x2=12, x4=x3-3=9.
-    constant program : words_t := (x"00500093", x"00700113", x"002081B3", x"FFD18213");
-    constant expected : words_t := (x"00000005", x"00000007", x"0000000C", x"00000009");
+    -- RV32IM literal reference: dependencies, paired divisions and a second cache line.
+    constant program : words_t := (
+        x"00500093", x"00700113", x"002081B3", x"FFD18213",
+        x"022082B3", x"0211C333", x"0221E3B3", x"00730433",
+        x"022204B3", x"00848533");
+    constant expected : words_t := (
+        x"00000005", x"00000007", x"0000000C", x"00000009",
+        x"00000023", x"00000002", x"00000005", x"00000007",
+        x"0000003F", x"00000046");
 
     function instruction_at(addr : unsigned(31 downto 0)) return std_logic_vector is
         variable offset : unsigned(31 downto 0);
     begin
-        if addr >= x"00001000" and addr < x"00001010" then
+        if addr >= x"00001000" and addr < x"00001028" then
             offset := addr - unsigned'(x"00001000");
-            return program(to_integer(offset(3 downto 2)));
+            return program(to_integer(offset(5 downto 2)));
         end if;
         return x"00000013";
     end function;
@@ -167,19 +173,19 @@ begin
 
     process
     begin
-        report "[TEST] Starting tb_talos_core addressed RV32I retirement verification...";
+        report "[TEST] Starting tb_talos_core addressed RV32IM retirement verification...";
         rst_n <= '0';
         wait for 30 ns;
         rst_n <= '1';
         for cycle in 1 to 500 loop
             wait until rising_edge(clk);
             if finished then
-                report "[PASS] tb_talos_core four architectural writes match the reference.";
+                report "[PASS] tb_talos_core ten architectural writes match the reference.";
                 std.env.stop;
                 wait;
             end if;
         end loop;
-        assert false report "Addressed instruction sequence did not retire all four expected writes" severity failure;
+        assert false report "Addressed instruction sequence did not retire all ten expected writes" severity failure;
         wait;
     end process;
 
