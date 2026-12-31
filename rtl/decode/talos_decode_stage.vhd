@@ -69,6 +69,10 @@ begin
         elsif raw_dec0.is_branch = '1' or raw_dec0.is_jump = '1' or raw_dec0.is_csr = '1' then
             -- Branch, Jump, or CSR serializes execution: only consume Way 0
             pop_count_i <= 1;
+        elsif raw_dec1.valid = '1' and raw_dec0.fu_type = raw_dec1.fu_type and
+              (raw_dec0.fu_type = FU_MULDIV or raw_dec0.fu_type = FU_MEM or raw_dec0.fu_type = FU_FPU) then
+            -- These reservation stations each accept only one push per cycle.
+            pop_count_i <= 1;
         elsif raw_dec1.valid = '1' then
             pop_count_i <= 2;
         else

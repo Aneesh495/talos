@@ -39,6 +39,8 @@ architecture sim of tb_talos_muldiv is
     signal div_busy        : std_logic;
     signal div_resp_val    : std_logic;
     signal div_resp_res    : std_logic_vector(31 downto 0);
+    signal simultaneous : std_logic := '0';
+    signal probe_bus : cdb_bus_t;
 
 begin
 
@@ -79,7 +81,23 @@ begin
             rd_phys_out => open
         );
 
+    arbiter_probe : entity work.talos_cdb_arbiter
+        port map (
+            alu0_val => '0', alu0_tag => (others => '0'), alu0_rob_idx => (others => '0'), alu0_res => (others => '0'),
+            alu0_exc => '0', alu0_exc_cause => (others => '0'),
+            alu1_val => '0', alu1_tag => (others => '0'), alu1_rob_idx => (others => '0'), alu1_res => (others => '0'),
+            mul_val => simultaneous, mul_tag => std_logic_vector(to_unsigned(32, PHYS_REG_BITS)),
+            mul_rob_idx => std_logic_vector(to_unsigned(3, ROB_INDEX_BITS)), mul_res => x"00000023",
+            div_val => simultaneous, div_tag => std_logic_vector(to_unsigned(33, PHYS_REG_BITS)),
+            div_rob_idx => std_logic_vector(to_unsigned(4, ROB_INDEX_BITS)), div_res => x"00000002",
+            mem_val => '0', mem_tag => (others => '0'), mem_rob_idx => (others => '0'), mem_res => (others => '0'),
+            mem_exc => '0', mem_exc_cause => (others => '0'),
+            fpu_val => '0', fpu_tag => (others => '0'), fpu_rob_idx => (others => '0'), fpu_res => (others => '0'),
+            cdb_out => probe_bus
+        );
+
     process
+        variable saw_mul, saw_div : boolean;
     begin
         report "[TEST] Starting tb_talos_muldiv verification...";
 
@@ -141,6 +159,20 @@ begin
             report "REM 103%10 failed" severity failure;
         wait until rising_edge(clk);
 
+        simultaneous <= '1';
+        wait for 1 ns;
+        saw_mul := false;
+        saw_div := false;
+        for channel in probe_bus'range loop
+            if probe_bus(channel).valid = '1' then
+                if unsigned(probe_bus(channel).phys_tag) = 32 then
+                    saw_mul := probe_bus(channel).value = x"00000023" and unsigned(probe_bus(channel).rob_idx) = 3;
+                elsif unsigned(probe_bus(channel).phys_tag) = 33 then
+                    saw_div := probe_bus(channel).value = x"00000002" and unsigned(probe_bus(channel).rob_idx) = 4;
+                end if;
+            end if;
+        end loop;
+        assert saw_mul and saw_div report "Simultaneous multiply/divide completions lost a result" severity failure;
         report "[PASS] tb_talos_muldiv verification successful.";
         std.env.stop;
     end process;

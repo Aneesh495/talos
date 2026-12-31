@@ -53,7 +53,7 @@ entity talos_cdb_arbiter is
         fpu_rob_idx    : in  std_logic_vector(ROB_INDEX_BITS-1 downto 0);
         fpu_res        : in  std_logic_vector(XLEN-1 downto 0);
 
-        -- Unified Broadcast Common Data Bus (5 Channels)
+        -- Unified Broadcast Common Data Bus (6 Channels)
         cdb_out        : out cdb_bus_t
     );
 end entity talos_cdb_arbiter;
@@ -77,27 +77,21 @@ begin
     cdb_out(1).exception <= '0';
     cdb_out(1).exc_cause <= (others => '0');
 
-    -- Channel 2: Multiplier / Divider (Multiplier has priority)
-    process(mul_val, mul_tag, mul_rob_idx, mul_res, div_val, div_tag, div_rob_idx, div_res)
-    begin
-        if mul_val = '1' then
-            cdb_out(2).valid     <= '1';
-            cdb_out(2).phys_tag  <= mul_tag;
-            cdb_out(2).rob_idx   <= mul_rob_idx;
-            cdb_out(2).value     <= mul_res;
-            cdb_out(2).exception <= '0';
-            cdb_out(2).exc_cause <= (others => '0');
-        elsif div_val = '1' then
-            cdb_out(2).valid     <= '1';
-            cdb_out(2).phys_tag  <= div_tag;
-            cdb_out(2).rob_idx   <= div_rob_idx;
-            cdb_out(2).value     <= div_res;
-            cdb_out(2).exception <= '0';
-            cdb_out(2).exc_cause <= (others => '0');
-        else
-            cdb_out(2) <= CDB_ENTRY_ZERO;
-        end if;
-    end process;
+    -- Channel 2: Dedicated multiplier result.
+    cdb_out(2).valid     <= mul_val;
+    cdb_out(2).phys_tag  <= mul_tag;
+    cdb_out(2).rob_idx   <= mul_rob_idx;
+    cdb_out(2).value     <= mul_res;
+    cdb_out(2).exception <= '0';
+    cdb_out(2).exc_cause <= (others => '0');
+
+    -- Channel 5: Dedicated divider result; never discard concurrent completion.
+    cdb_out(5).valid     <= div_val;
+    cdb_out(5).phys_tag  <= div_tag;
+    cdb_out(5).rob_idx   <= div_rob_idx;
+    cdb_out(5).value     <= div_res;
+    cdb_out(5).exception <= '0';
+    cdb_out(5).exc_cause <= (others => '0');
 
     -- Channel 3: Dedicated Memory Subsystem (Load Data)
     cdb_out(3).valid     <= mem_val;

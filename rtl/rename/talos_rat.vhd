@@ -82,6 +82,21 @@ architecture rtl of talos_rat is
         others => '0'
     );
 
+    -- A consumer renamed on the completion edge must see the broadcast
+    -- before the sequential ready mask has been updated.
+    function ready_with_cdb(tag : std_logic_vector(TAG_BITS-1 downto 0);
+                            mask : std_logic_vector(PHYS_REGS-1 downto 0);
+                            broadcasts : cdb_bus_t) return std_logic is
+    begin
+        if unsigned(tag) = 0 then return '1'; end if;
+        for c in broadcasts'range loop
+            if broadcasts(c).valid = '1' and broadcasts(c).phys_tag = tag then
+                return '1';
+            end if;
+        end loop;
+        return mask(to_integer(unsigned(tag)));
+    end function;
+
 begin
 
     -- Flatten table for checkpointing
@@ -96,7 +111,7 @@ begin
     end process;
 
     -- Instruction 0 Renaming (Pure RAT lookup)
-    process(rs1_arch0, rs2_arch0, rd_arch0, rat_table, ready_mask)
+    process(rs1_arch0, rs2_arch0, rd_arch0, rat_table, ready_mask, cdb_bus)
         variable idx_rs1 : integer range 0 to ARCH_REGS-1;
         variable idx_rs2 : integer range 0 to ARCH_REGS-1;
         variable idx_rd  : integer range 0 to ARCH_REGS-1;
@@ -111,15 +126,15 @@ begin
         p_rs2 := rat_table(idx_rs2);
 
         rs1_phys0    <= p_rs1;
-        rs1_ready0   <= ready_mask(to_integer(unsigned(p_rs1)));
+        rs1_ready0   <= ready_with_cdb(p_rs1, ready_mask, cdb_bus);
         rs2_phys0    <= p_rs2;
-        rs2_ready0   <= ready_mask(to_integer(unsigned(p_rs2)));
+        rs2_ready0   <= ready_with_cdb(p_rs2, ready_mask, cdb_bus);
         old_rd_phys0 <= rat_table(idx_rd);
     end process;
 
     -- Instruction 1 Renaming (With Intra-Cycle Forwarding from Instruction 0)
     process(rs1_arch1, rs2_arch1, rd_arch1, rat_table, ready_mask,
-            ren_req0, has_dest0, rd_arch0, alloc_tag0)
+            ren_req0, has_dest0, rd_arch0, alloc_tag0, cdb_bus)
         variable idx_rs1 : integer range 0 to ARCH_REGS-1;
         variable idx_rs2 : integer range 0 to ARCH_REGS-1;
         variable idx_rd  : integer range 0 to ARCH_REGS-1;
@@ -138,7 +153,7 @@ begin
             r1_rdy := '0'; -- Freshly allocated in same cycle, not yet ready
         else
             p_rs1  := rat_table(idx_rs1);
-            r1_rdy := ready_mask(to_integer(unsigned(p_rs1)));
+            r1_rdy := ready_with_cdb(p_rs1, ready_mask, cdb_bus);
         end if;
 
         if ren_req0 = '1' and has_dest0 = '1' and to_integer(unsigned(rd_arch0)) /= 0 and rs2_arch1 = rd_arch0 then
@@ -146,7 +161,7 @@ begin
             r2_rdy := '0';
         else
             p_rs2  := rat_table(idx_rs2);
-            r2_rdy := ready_mask(to_integer(unsigned(p_rs2)));
+            r2_rdy := ready_with_cdb(p_rs2, ready_mask, cdb_bus);
         end if;
 
         rs1_phys1  <= p_rs1;

@@ -51,7 +51,7 @@ package talos_pkg is
     constant FETCH_WIDTH             : integer := 2;
     constant ISSUE_WIDTH             : integer := 2;
     constant COMMIT_WIDTH            : integer := 2;
-    constant CDB_CHANNELS            : integer := 5;
+    constant CDB_CHANNELS            : integer := 6;
 
     -- -------------------------------------------------------------------------
     -- Functional Unit Classification

@@ -284,6 +284,27 @@ begin
                 else
                     out_bundle_reg(1) <= RENAME_PKT_ZERO;
                 end if;
+            else
+                -- A renamed bundle may be held outside all reservation
+                -- stations. Capture broadcasts during that hold instead of
+                -- leaving a source permanently unready when it is dispatched.
+                for lane in out_bundle_reg'range loop
+                    if out_bundle_reg(lane).valid = '1' then
+                        for channel in cdb_bus'range loop
+                            if cdb_bus(channel).valid = '1' and unsigned(cdb_bus(channel).phys_tag) /= 0 then
+                                if out_bundle_reg(lane).rs1_phys = cdb_bus(channel).phys_tag then
+                                    out_bundle_reg(lane).rs1_ready <= '1';
+                                end if;
+                                if out_bundle_reg(lane).rs2_phys = cdb_bus(channel).phys_tag then
+                                    out_bundle_reg(lane).rs2_ready <= '1';
+                                end if;
+                                if out_bundle_reg(lane).rs3_phys = cdb_bus(channel).phys_tag then
+                                    out_bundle_reg(lane).rs3_ready <= '1';
+                                end if;
+                            end if;
+                        end loop;
+                    end if;
+                end loop;
             end if;
         end if;
     end process;

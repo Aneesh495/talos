@@ -20,7 +20,7 @@ entity talos_prf is
         clk      : in  std_logic;
         rst_n    : in  std_logic;
 
-        -- 6 Read Ports (Combinational with Intra-Cycle CDB Bypass)
+        -- 10 Read Ports (Combinational with Intra-Cycle CDB Bypass)
         raddr0   : in  std_logic_vector(TAG_BITS-1 downto 0);
         rdata0   : out std_logic_vector(XLEN-1 downto 0);
 
@@ -39,7 +39,16 @@ entity talos_prf is
         raddr5   : in  std_logic_vector(TAG_BITS-1 downto 0);
         rdata5   : out std_logic_vector(XLEN-1 downto 0);
 
-        -- Common Data Bus Write Ports (5 Concurrent Channels)
+        raddr6   : in  std_logic_vector(TAG_BITS-1 downto 0);
+        rdata6   : out std_logic_vector(XLEN-1 downto 0);
+        raddr7   : in  std_logic_vector(TAG_BITS-1 downto 0);
+        rdata7   : out std_logic_vector(XLEN-1 downto 0);
+        raddr8   : in  std_logic_vector(TAG_BITS-1 downto 0);
+        rdata8   : out std_logic_vector(XLEN-1 downto 0);
+        raddr9   : in  std_logic_vector(TAG_BITS-1 downto 0);
+        rdata9   : out std_logic_vector(XLEN-1 downto 0);
+
+        -- Common Data Bus Write Ports (6 Concurrent Channels)
         cdb_bus  : in  cdb_bus_t
     );
 end entity talos_prf;
@@ -83,6 +92,10 @@ begin
     rdata3 <= read_with_bypass(raddr3, reg_file, cdb_bus);
     rdata4 <= read_with_bypass(raddr4, reg_file, cdb_bus);
     rdata5 <= read_with_bypass(raddr5, reg_file, cdb_bus);
+    rdata6 <= read_with_bypass(raddr6, reg_file, cdb_bus);
+    rdata7 <= read_with_bypass(raddr7, reg_file, cdb_bus);
+    rdata8 <= read_with_bypass(raddr8, reg_file, cdb_bus);
+    rdata9 <= read_with_bypass(raddr9, reg_file, cdb_bus);
 
     -- Synchronous Write Ports from CDB
     process(clk, rst_n)
