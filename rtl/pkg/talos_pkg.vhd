@@ -372,6 +372,9 @@ package talos_pkg is
     function bool_to_sl(b : boolean) return std_logic;
     function sl_to_bool(s : std_logic) return boolean;
     function clog2(val : integer) return integer;
+    function format_load_word(word32 : std_logic_vector(31 downto 0);
+                              byte_offset : std_logic_vector(1 downto 0);
+                              op : mem_op_t) return std_logic_vector;
 
 end package talos_pkg;
 
@@ -401,5 +404,24 @@ package body talos_pkg is
         end loop;
         return res;
     end function clog2;
+
+    -- Little-endian lane extraction for naturally aligned RV32 loads.
+    -- Misaligned access detection and cross-word assembly belong to the caller.
+    function format_load_word(word32 : std_logic_vector(31 downto 0);
+                              byte_offset : std_logic_vector(1 downto 0);
+                              op : mem_op_t) return std_logic_vector is
+        variable shifted : std_logic_vector(31 downto 0);
+        variable amount : natural range 0 to 24;
+    begin
+        amount := 8 * to_integer(unsigned(byte_offset));
+        shifted := std_logic_vector(shift_right(unsigned(word32), amount));
+        case op is
+            when MEM_LB  => return std_logic_vector(resize(signed(shifted(7 downto 0)), 32));
+            when MEM_LBU => return std_logic_vector(resize(unsigned(shifted(7 downto 0)), 32));
+            when MEM_LH  => return std_logic_vector(resize(signed(shifted(15 downto 0)), 32));
+            when MEM_LHU => return std_logic_vector(resize(unsigned(shifted(15 downto 0)), 32));
+            when others  => return word32;
+        end case;
+    end function;
 
 end package body talos_pkg;

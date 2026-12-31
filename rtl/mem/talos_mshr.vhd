@@ -63,6 +63,7 @@ architecture rtl of talos_mshr is
         dispatched  : std_logic; -- Sent to AXI4 bus
         line_addr   : std_logic_vector(ADDR_WIDTH-1 downto 5);
         word_offset : std_logic_vector(2 downto 0);
+        byte_offset : std_logic_vector(1 downto 0);
         rob_idx     : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
         rd_phys     : std_logic_vector(PHYS_REG_BITS-1 downto 0);
         mem_op      : mem_op_t;
@@ -74,6 +75,7 @@ architecture rtl of talos_mshr is
         dispatched  => '0',
         line_addr   => (others => '0'),
         word_offset => (others => '0'),
+        byte_offset => (others => '0'),
         rob_idx     => (others => '0'),
         rd_phys     => (others => '0'),
         mem_op      => MEM_NONE
@@ -183,6 +185,7 @@ begin
                     entries(free_id_idx).dispatched  <= '0';
                     entries(free_id_idx).line_addr   <= alloc_addr(ADDR_WIDTH-1 downto 5);
                     entries(free_id_idx).word_offset <= alloc_addr(4 downto 2);
+                    entries(free_id_idx).byte_offset <= alloc_addr(1 downto 0);
                     entries(free_id_idx).rob_idx     <= alloc_rob_idx;
                     entries(free_id_idx).rd_phys     <= alloc_rd_phys;
                     entries(free_id_idx).mem_op      <= alloc_op;
@@ -198,18 +201,8 @@ begin
                         word32 := refill_data((w_off+1)*32-1 downto w_off*32);
 
                         -- Sign-extension / formatting based on mem_op
-                        case entries(ref_idx).mem_op is
-                            when MEM_LB =>
-                                ext_data := (31 downto 8 => word32(7)) & word32(7 downto 0);
-                            when MEM_LBU =>
-                                ext_data := (31 downto 8 => '0') & word32(7 downto 0);
-                            when MEM_LH =>
-                                ext_data := (31 downto 16 => word32(15)) & word32(15 downto 0);
-                            when MEM_LHU =>
-                                ext_data := (31 downto 16 => '0') & word32(15 downto 0);
-                            when others =>
-                                ext_data := word32;
-                        end case;
+                        ext_data := format_load_word(word32, entries(ref_idx).byte_offset,
+                                                     entries(ref_idx).mem_op);
 
                         -- Broadcast on CDB
                         cdb_val     <= '1';
