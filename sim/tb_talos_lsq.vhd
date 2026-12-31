@@ -158,6 +158,34 @@ begin
 
         wait until rising_edge(clk);
 
+        -- A simultaneous redirect must not discard an older committed store.
+        alloc_store <= '1';
+        alloc_rob_idx <= "00011";
+        wait until rising_edge(clk);
+        alloc_store <= '0';
+        agu_val <= '1';
+        agu_is_store <= '1';
+        agu_addr <= x"80002004";
+        agu_data <= x"0BADF00D";
+        agu_rob_idx <= "00011";
+        agu_mem_op <= MEM_SW;
+        wait until rising_edge(clk);
+        agu_val <= '0';
+        wait for 1 ns;
+        assert dcache_wr_val = '0' report "Unretired store wrote cache" severity failure;
+        commit_store <= '1';
+        commit_rob_idx <= "00011";
+        flush <= '1';
+        wait until rising_edge(clk);
+        commit_store <= '0';
+        flush <= '0';
+        wait for 1 ns;
+        assert dcache_wr_val = '1' and dcache_wr_addr = x"80002004" and dcache_wr_data = x"0BADF00D"
+            report "Redirect lost simultaneously retired store" severity failure;
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        assert dcache_wr_val = '0' report "Retired store emitted duplicate cache write" severity failure;
+
         report "[PASS] tb_talos_lsq verification successful.";
         std.env.stop;
     end process;
