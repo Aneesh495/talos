@@ -139,6 +139,14 @@ architecture rtl of talos_mem_top is
     signal dcache_evict_addr  : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal dcache_evict_data  : std_logic_vector(255 downto 0);
 
+    -- One stable local offer / accepted read. The MSHR selection may change
+    -- as other misses enter the queue, so retain the selected address and ID.
+    type refill_state_t is (REF_IDLE, REF_OFFER, REF_DATA);
+    signal refill_state       : refill_state_t := REF_IDLE;
+    signal refill_addr        : std_logic_vector(ADDR_WIDTH-1 downto 0);
+    signal refill_id          : std_logic_vector(1 downto 0);
+    signal refill_discard     : std_logic;
+    signal mshr_offer_ready   : std_logic;
     -- AXI Read assembly buffer
     signal r_beat_cnt         : integer range 0 to 7 := 0;
     signal r_line_buf         : std_logic_vector(255 downto 0) := (others => '0');
@@ -234,7 +242,7 @@ begin
             axi_req_val     => mshr_axi_req_val,
             axi_req_addr    => mshr_axi_req_addr,
             axi_req_mshr_id => mshr_axi_req_id,
-            axi_req_ready   => m_axi_arready,
+            axi_req_ready   => mshr_offer_ready,
             refill_done_val => mshr_refill_done,
             refill_mshr_id  => mshr_refill_id,
             refill_data     => mshr_refill_data,
@@ -278,18 +286,24 @@ begin
         end if;
     end process;
 
-    -- AXI4 Read Channel Assignment
-    m_axi_araddr  <= mshr_axi_req_addr;
-    m_axi_arlen   <= x"07"; -- 8 beats of 32 bits = 256-bit line
-    m_axi_arsize  <= "010"; -- 4 bytes per beat
+    -- Capture the MSHR offer locally before making it visible to the AXI
+    -- arbiter. The selected ID remains bound to the burst through RLAST.
+    mshr_offer_ready <= '1' when refill_state = REF_IDLE and flush = '0' else '0';
+    m_axi_araddr  <= refill_addr;
+    m_axi_arlen   <= x"07";
+    m_axi_arsize  <= "010";
     m_axi_arburst <= AXI4_BURST_INCR;
-    m_axi_arvalid <= mshr_axi_req_val;
-    m_axi_rready  <= '1';
+    m_axi_arvalid <= '1' when refill_state = REF_OFFER else '0';
+    m_axi_rready  <= '1' when refill_state = REF_DATA else '0';
 
-    -- AXI4 Read Beat Reassembly into 256-bit line
     process(clk, rst_n)
+        variable line_next : std_logic_vector(255 downto 0);
     begin
         if rst_n = '0' then
+            refill_state     <= REF_IDLE;
+            refill_addr      <= (others => '0');
+            refill_id        <= (others => '0');
+            refill_discard   <= '0';
             r_beat_cnt       <= 0;
             r_line_buf       <= (others => '0');
             mshr_refill_done <= '0';
@@ -297,18 +311,49 @@ begin
             mshr_refill_data <= (others => '0');
         elsif rising_edge(clk) then
             mshr_refill_done <= '0';
-            if m_axi_rvalid = '1' then
-                r_line_buf((r_beat_cnt+1)*32-1 downto r_beat_cnt*32) <= m_axi_rdata;
-                if r_beat_cnt = 7 or m_axi_rlast = '1' then
-                    mshr_refill_done <= '1';
-                    mshr_refill_id   <= mshr_axi_req_id;
-                    -- Beat zero occupies the low word; the eighth beat is the high word.
-                    mshr_refill_data <= m_axi_rdata & r_line_buf(223 downto 0);
-                    r_beat_cnt       <= 0;
-                else
-                    r_beat_cnt <= r_beat_cnt + 1;
-                end if;
+            -- A pending external offer cannot be withdrawn after the arbiter
+            -- has sampled it. Drain an invalidated burst without publishing it
+            -- into an MSHR slot that may have been allocated after the flush.
+            if flush = '1' and refill_state /= REF_IDLE then
+                refill_discard <= '1';
             end if;
+            case refill_state is
+                when REF_IDLE =>
+                    if mshr_axi_req_val = '1' and mshr_offer_ready = '1' then
+                        refill_addr <= mshr_axi_req_addr;
+                        refill_id <= mshr_axi_req_id;
+                        refill_discard <= '0';
+                        r_beat_cnt <= 0;
+                        r_line_buf <= (others => '0');
+                        refill_state <= REF_OFFER;
+                    end if;
+                when REF_OFFER =>
+                    if m_axi_arready = '1' then
+                        refill_state <= REF_DATA;
+                    end if;
+                when REF_DATA =>
+                    if m_axi_rvalid = '1' then
+                        line_next := r_line_buf;
+                        line_next((r_beat_cnt+1)*32-1 downto r_beat_cnt*32) := m_axi_rdata;
+                        r_line_buf <= line_next;
+                        if m_axi_rlast = '1' then
+                            if r_beat_cnt = 7 and refill_discard = '0' and
+                               flush = '0' and m_axi_rresp = AXI4_RESP_OKAY then
+                                mshr_refill_done <= '1';
+                                mshr_refill_id   <= refill_id;
+                                mshr_refill_data <= line_next;
+                            end if;
+                            refill_state <= REF_IDLE;
+                        elsif r_beat_cnt < 7 then
+                            r_beat_cnt <= r_beat_cnt + 1;
+                        else
+                            refill_discard <= '1';
+                        end if;
+                        if m_axi_rresp /= AXI4_RESP_OKAY then
+                            refill_discard <= '1';
+                        end if;
+                    end if;
+            end case;
         end if;
     end process;
 

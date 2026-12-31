@@ -34,14 +34,16 @@ architecture sim of tb_talos_core is
         x"022204B3", x"00848533",
         x"10002583", x"00458613", x"00062683", x"00168713",
         x"FE560783", x"00364803", x"00261883", x"00265903",
-        x"12278983", x"15198A13", x"000A1A83");
+        x"12278983", x"15198A13", x"000A1A83",
+        x"01EA2B03", x"03EA2B83", x"017B0C33");
     constant expected : words_t := (
         x"00000005", x"00000007", x"0000000C", x"00000009",
         x"00000023", x"00000002", x"00000005", x"00000007",
         x"0000003F", x"00000046",
         x"00000118", x"0000011C", x"A1B2C3D4", x"A1B2C3D5",
         x"00000001", x"000000A1", x"FFFFA1B2", x"0000A1B2",
-        x"FFFFFFF1", x"00000142", x"FFFF8123");
+        x"FFFFFFF1", x"00000142", x"FFFF8123",
+        x"00001234", x"00003456", x"0000468A");
 
     function instruction_at(addr : unsigned(31 downto 0)) return std_logic_vector is
         variable offset : unsigned(31 downto 0);
@@ -60,7 +62,9 @@ architecture sim of tb_talos_core is
         end if;
         if addr = x"00000120" then return x"F1807F04"; end if;
         if addr = x"00000140" then return x"81237F07"; end if;
-        if addr >= x"00001000" and addr < x"00001054" then
+        if addr = x"00000160" then return x"00001234"; end if;
+        if addr = x"00000180" then return x"00003456"; end if;
+        if addr >= x"00001000" and addr < x"00001060" then
             offset := addr - unsigned'(x"00001000");
             return program(to_integer(offset(6 downto 2)));
         end if;
@@ -110,7 +114,8 @@ begin
                 m_axi_s2m.rid    <= m_axi_m2s.arid;
                 assert m_axi_s2m.rvalid = '0' report "AXI responder received overlapping burst" severity failure;
                 beat_addr := unsigned(m_axi_m2s.araddr);
-                if beat_addr = x"00000100" or beat_addr = x"00000120" or beat_addr = x"00000140" then
+                if beat_addr = x"00000100" or beat_addr = x"00000120" or beat_addr = x"00000140" or
+                   beat_addr = x"00000160" or beat_addr = x"00000180" then
                     data_refills <= data_refills + 1;
                     assert m_axi_m2s.arlen = x"07" report "Data refill must be eight words" severity failure;
                 end if;
@@ -239,13 +244,13 @@ begin
         for cycle in 1 to 500 loop
             wait until rising_edge(clk);
             if finished then
-                assert data_refills = 3 report "Expected three cold data lines and no refill for dependent hit accesses" severity failure;
-                report "[PASS] tb_talos_core twenty-one architectural writes, three data refills and dependent subword cache hits match the reference.";
+                assert data_refills = 5 report "Expected five distinct cold data lines and no refill for dependent hit accesses" severity failure;
+                report "[PASS] tb_talos_core twenty-four architectural writes, five data refills and dependent subword cache hits match the reference.";
                 std.env.stop;
                 wait;
             end if;
         end loop;
-        assert false report "Addressed instruction sequence did not retire all twenty-one expected writes" severity failure;
+        assert false report "Addressed instruction sequence did not retire all twenty-four expected writes" severity failure;
         wait;
     end process;
 
