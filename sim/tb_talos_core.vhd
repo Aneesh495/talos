@@ -26,6 +26,22 @@ architecture sim of tb_talos_core is
     signal m_axi_m2s : axi4_m2s_t;
     signal m_axi_s2m : axi4_s2m_t;
 
+    type words_t is array (natural range <>) of std_logic_vector(31 downto 0);
+    -- Independent RV32I reference: x1=5, x2=7, x3=x1+x2=12, x4=x3-3=9.
+    constant program : words_t := (x"00500093", x"00700113", x"002081B3", x"FFD18213");
+    constant expected : words_t := (x"00000005", x"00000007", x"0000000C", x"00000009");
+
+    function instruction_at(addr : unsigned(31 downto 0)) return std_logic_vector is
+        variable offset : unsigned(31 downto 0);
+    begin
+        if addr >= x"00001000" and addr < x"00001010" then
+            offset := addr - unsigned'(x"00001000");
+            return program(to_integer(offset(3 downto 2)));
+        end if;
+        return x"00000013";
+    end function;
+    signal finished : boolean := false;
+
 begin
 
     clk <= not clk after CLK_PERIOD / 2;
@@ -43,7 +59,8 @@ begin
 
     -- Simulated AXI4 Memory Responder
     process(clk, rst_n)
-        variable beat_count : integer range 0 to 15 := 0;
+        variable beat_count : integer range 0 to 255 := 0;
+        variable beat_addr : unsigned(31 downto 0) := (others => '0');
     begin
         if rst_n = '0' then
             m_axi_s2m.arready <= '1';
@@ -60,11 +77,13 @@ begin
             beat_count        := 0;
         elsif rising_edge(clk) then
             -- Read channel responder (burst generator for instruction fetches)
-            if m_axi_m2s.arvalid = '1' and m_axi_s2m.rvalid = '0' then
+            if m_axi_m2s.arvalid = '1' and m_axi_s2m.arready = '1' then
                 m_axi_s2m.rvalid <= '1';
                 m_axi_s2m.rid    <= m_axi_m2s.arid;
-                -- Default instruction payload: addi x1, x0, 1 (0x00100093)
-                m_axi_s2m.rdata  <= x"00100093";
+                assert m_axi_s2m.rvalid = '0' report "AXI responder received overlapping burst" severity failure;
+                beat_addr := unsigned(m_axi_m2s.araddr);
+                m_axi_s2m.rdata <= instruction_at(beat_addr);
+                m_axi_s2m.arready <= '0';
                 beat_count       := to_integer(unsigned(m_axi_m2s.arlen));
                 if beat_count = 0 then
                     m_axi_s2m.rlast <= '1';
@@ -74,13 +93,15 @@ begin
             elsif m_axi_s2m.rvalid = '1' and m_axi_m2s.rready = '1' then
                 if beat_count > 0 then
                     beat_count := beat_count - 1;
-                    m_axi_s2m.rdata <= x"00000013"; -- nop
+                    beat_addr := beat_addr + 4;
+                    m_axi_s2m.rdata <= instruction_at(beat_addr);
                     if beat_count = 0 then
                         m_axi_s2m.rlast <= '1';
                     end if;
                 else
                     m_axi_s2m.rvalid <= '0';
                     m_axi_s2m.rlast  <= '0';
+                    m_axi_s2m.arready <= '1';
                 end if;
             end if;
 
@@ -94,23 +115,72 @@ begin
         end if;
     end process;
 
-    -- Test Driver Process
+    -- Observe architecturally retired destination tags, not speculative issue.
+    -- The CDB monitor maintains a shadow physical register file, independent
+    -- of the datapath, and checks values only when a real commit occurs.
+    process
+        alias commit0 is << signal .tb_talos_core.dut.commit_val0 : std_logic >>;
+        alias commit1 is << signal .tb_talos_core.dut.commit_val1 : std_logic >>;
+        alias arch0 is << signal .tb_talos_core.dut.commit_rd_arch0 : std_logic_vector(ARCH_REG_BITS-1 downto 0) >>;
+        alias arch1 is << signal .tb_talos_core.dut.commit_rd_arch1 : std_logic_vector(ARCH_REG_BITS-1 downto 0) >>;
+        alias phys0 is << signal .tb_talos_core.dut.commit_rd_phys0 : std_logic_vector(PHYS_REG_BITS-1 downto 0) >>;
+        alias phys1 is << signal .tb_talos_core.dut.commit_rd_phys1 : std_logic_vector(PHYS_REG_BITS-1 downto 0) >>;
+        alias broadcasts is << signal .tb_talos_core.dut.cdb_bus : cdb_bus_t >>;
+        variable values : words_t(0 to PHYS_REG_COUNT-1) := (others => (others => '0'));
+        variable written : boolean_vector(0 to PHYS_REG_COUNT-1) := (others => false);
+        variable count : natural := 0;
+
+        procedure check_commit(valid : std_logic; arch, phys : std_logic_vector) is
+            variable dest, tag : natural;
+        begin
+            if valid = '1' and unsigned(arch) /= 0 and count < expected'length then
+                dest := to_integer(unsigned(arch));
+                tag := to_integer(unsigned(phys));
+                assert dest = count + 1
+                    report "Retirement register mismatch: expected x" & integer'image(count+1) &
+                           ", got x" & integer'image(dest) severity failure;
+                assert written(tag) report "Retirement before destination value was broadcast" severity failure;
+                assert values(tag) = expected(count)
+                    report "Retirement value mismatch x" & integer'image(dest) &
+                           ": actual " & to_hstring(values(tag)) &
+                           ", expected " & to_hstring(expected(count)) severity failure;
+                count := count + 1;
+                report "Retired x" & integer'image(dest) & " = " & to_hstring(values(tag));
+            end if;
+        end procedure;
+    begin
+        wait until rising_edge(clk);
+        if rst_n = '1' then
+            for channel in broadcasts'range loop
+                if broadcasts(channel).valid = '1' and unsigned(broadcasts(channel).phys_tag) /= 0 then
+                    values(to_integer(unsigned(broadcasts(channel).phys_tag))) := broadcasts(channel).value;
+                    written(to_integer(unsigned(broadcasts(channel).phys_tag))) := true;
+                end if;
+            end loop;
+            check_commit(commit0, arch0, phys0);
+            check_commit(commit1, arch1, phys1);
+            if count = expected'length then
+                finished <= true;
+            end if;
+        end if;
+    end process;
+
     process
     begin
-        report "[TEST] Starting tb_talos_core integration verification...";
-
+        report "[TEST] Starting tb_talos_core addressed RV32I retirement verification...";
         rst_n <= '0';
         wait for 30 ns;
         rst_n <= '1';
-        wait until rising_edge(clk);
-
-        -- Run simulation for 50 cycles to verify front-end fetch requests and execution progression
-        for i in 1 to 50 loop
+        for cycle in 1 to 500 loop
             wait until rising_edge(clk);
+            if finished then
+                report "[PASS] tb_talos_core four architectural writes match the reference.";
+                std.env.stop;
+                wait;
+            end if;
         end loop;
-
-        report "[PASS] tb_talos_core integration verification successful.";
-        std.env.stop;
+        assert false report "Addressed instruction sequence did not retire all four expected writes" severity failure;
+        wait;
     end process;
 
 end architecture sim;

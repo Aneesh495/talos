@@ -93,6 +93,9 @@ architecture rtl of talos_front_top is
     signal buf_in_bundle  : fetch_bundle_t;
     signal buf_almost_full: std_logic;
     signal fetch_stall    : std_logic;
+    signal fetch_accept   : std_logic;
+    signal pc_stall       : std_logic;
+    signal fetch_words    : integer range 1 to 2;
 
 begin
 
@@ -117,13 +120,18 @@ begin
     end process;
 
     fetch_stall <= stall or buf_almost_full;
+    fetch_accept <= icache_ready and icache_valid0 and not fetch_stall and not flush
+                    and not branch_mispred_valid and not trap_redirect_valid;
+    pc_stall <= not fetch_accept;
+    fetch_words <= 2 when icache_valid1 = '1' else 1;
 
     -- 1. PC Generation
     u_pc_gen : entity work.talos_pc_gen
         port map (
             clk                  => clk,
             rst_n                => rst_n,
-            stall                => fetch_stall,
+            stall                => pc_stall,
+            fetch_words          => fetch_words,
             trap_redirect_valid  => trap_redirect_valid,
             trap_redirect_pc     => trap_redirect_pc,
             branch_mispred_valid => branch_mispred_valid,
@@ -160,7 +168,7 @@ begin
             fetch_pc         => fetch_pc,
             pred_taken       => gshare_taken,
             spec_ghr_out     => spec_ghr,
-            fetch_advance    => icache_ready,
+            fetch_advance    => fetch_accept,
             fetch_pred_taken => pred_taken,
             resolve_valid    => resolve_valid,
             resolve_pc       => resolve_pc,
@@ -211,14 +219,14 @@ begin
         );
 
     -- Assemble bundle for Fetch Buffer
-    buf_in_bundle(0).valid       <= icache_valid0 and icache_ready;
+    buf_in_bundle(0).valid       <= icache_valid0 and fetch_accept;
     buf_in_bundle(0).pc          <= fetch_pc;
     buf_in_bundle(0).instr       <= icache_data0;
     buf_in_bundle(0).pred_taken  <= pred_taken;
     buf_in_bundle(0).pred_target <= pred_target;
     buf_in_bundle(0).is_rvc      <= '0';
 
-    buf_in_bundle(1).valid       <= icache_valid1 and icache_ready;
+    buf_in_bundle(1).valid       <= icache_valid1 and fetch_accept;
     buf_in_bundle(1).pc          <= std_logic_vector(unsigned(fetch_pc) + 4);
     buf_in_bundle(1).instr       <= icache_data1;
     buf_in_bundle(1).pred_taken  <= '0';

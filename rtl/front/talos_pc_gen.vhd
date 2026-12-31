@@ -16,6 +16,7 @@ entity talos_pc_gen is
         clk                 : in  std_logic;
         rst_n               : in  std_logic;
         stall               : in  std_logic;
+        fetch_words         : in  integer range 1 to 2 := 2;
 
         -- Priority 1: Trap, Interrupt, or MRET redirect from Commit / CSR
         trap_redirect_valid : in  std_logic;
@@ -47,12 +48,12 @@ architecture rtl of talos_pc_gen is
 begin
 
     -- Priority arbitration logic for next PC calculation
-    process(pc_reg, stall, trap_redirect_valid, trap_redirect_pc,
+    process(pc_reg, stall, fetch_words, trap_redirect_valid, trap_redirect_pc,
             branch_mispred_valid, branch_mispred_pc,
             pred_taken, pred_target_pc)
         variable seq_pc : unsigned(ADDR_WIDTH-1 downto 0);
     begin
-        seq_pc := unsigned(pc_reg) + 8; -- Dual-issue fetch advances by 8 bytes (two 32b words)
+        seq_pc := unsigned(pc_reg) + 4 * fetch_words; -- advance only the accepted words
 
         if trap_redirect_valid = '1' then
             next_pc      <= trap_redirect_pc;
