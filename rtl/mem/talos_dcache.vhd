@@ -142,18 +142,7 @@ begin
         variable ext : std_logic_vector(31 downto 0);
     begin
         if load_req_val = '1' and hit_found then
-            case load_op is
-                when MEM_LB =>
-                    ext := (31 downto 8 => hit_data(7)) & hit_data(7 downto 0);
-                when MEM_LBU =>
-                    ext := (31 downto 8 => '0') & hit_data(7 downto 0);
-                when MEM_LH =>
-                    ext := (31 downto 16 => hit_data(15)) & hit_data(15 downto 0);
-                when MEM_LHU =>
-                    ext := (31 downto 16 => '0') & hit_data(15 downto 0);
-                when others =>
-                    ext := hit_data;
-            end case;
+            ext := format_load_word(hit_data, load_addr(1 downto 0), load_op);
 
             load_hit_val     <= '1';
             load_hit_data    <= ext;

@@ -27,6 +27,7 @@ architecture sim of tb_talos_dcache is
     signal load_addr        : std_logic_vector(31 downto 0) := (others => '0');
     signal load_hit_val     : std_logic;
     signal load_hit_data    : std_logic_vector(31 downto 0);
+    signal load_op          : mem_op_t := MEM_LW;
     signal load_miss_val    : std_logic;
     signal load_miss_addr   : std_logic_vector(31 downto 0);
 
@@ -54,7 +55,7 @@ begin
             load_addr        => load_addr,
             load_rob_idx     => "00001",
             load_rd_phys     => "100000",
-            load_op          => MEM_LW,
+            load_op          => load_op,
             load_hit_val     => load_hit_val,
             load_hit_data    => load_hit_data,
             load_hit_rob_idx => open,
@@ -102,6 +103,27 @@ begin
         assert load_hit_data = x"12345678" report "Hit data mismatch" severity failure;
         wait until rising_edge(clk);
         load_req_val <= '0';
+        wait until rising_edge(clk);
+
+        -- Each byte lane and both naturally aligned halfword lanes.
+        load_req_val <= '1';
+        load_op <= MEM_LBU;
+        for n in 0 to 3 loop
+            load_addr <= std_logic_vector(unsigned'(x"80001000") + n);
+            wait for 1 ns;
+            case n is
+                when 0 => assert load_hit_data = x"00000078" severity failure;
+                when 1 => assert load_hit_data = x"00000056" severity failure;
+                when 2 => assert load_hit_data = x"00000034" severity failure;
+                when others => assert load_hit_data = x"00000012" severity failure;
+            end case;
+        end loop;
+        load_op <= MEM_LH;
+        load_addr <= x"80001002";
+        wait for 1 ns;
+        assert load_hit_data = x"00001234" report "Upper halfword must select upper lane" severity failure;
+        load_req_val <= '0';
+        load_op <= MEM_LW;
         wait until rising_edge(clk);
 
         -- 3. Query an un-cached address: should trigger a cache miss to MSHR!
