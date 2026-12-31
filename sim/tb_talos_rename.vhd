@@ -62,6 +62,7 @@ begin
         );
 
     process
+        variable tag10, tag11 : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     begin
         report "[TEST] Starting tb_talos_rename verification...";
 
@@ -102,9 +103,47 @@ begin
         assert rename_bundle(1).rs1_phys = rename_bundle(0).rd_phys
             report "Intra-cycle rename forwarding failed" severity failure;
 
-        wait until rising_edge(clk);
+        tag10 := rename_bundle(0).rd_phys;
+        tag11 := rename_bundle(1).rd_phys;
         decode_bundle <= (others => DECODE_PKT_ZERO);
         wait until rising_edge(clk);
+
+        -- The producer result arrives on the exact edge on which a new
+        -- consumer is renamed. The next-stage packet must carry readiness.
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).rd_arch <= "01100";
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rs1_arch <= "01010";
+        cdb_bus(0).valid <= '1';
+        cdb_bus(0).phys_tag <= tag10;
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        assert rename_bundle(0).rs1_phys = tag10 and rename_bundle(0).rs1_ready = '1'
+            report "Rename missed same-edge producer completion" severity failure;
+        cdb_bus <= (others => CDB_ENTRY_ZERO);
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        wait until rising_edge(clk);
+
+        -- A result also may arrive while a renamed consumer is held by
+        -- downstream backpressure, before it can be allocated into the RS.
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).rd_arch <= "01101";
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rs1_arch <= "01011";
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        assert rename_bundle(0).rs1_phys = tag11 and rename_bundle(0).rs1_ready = '0'
+            report "Held consumer should initially await its source" severity failure;
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        stall <= '1';
+        cdb_bus(0).valid <= '1';
+        cdb_bus(0).phys_tag <= tag11;
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        assert rename_bundle(0).valid = '1' and rename_bundle(0).rs1_ready = '1'
+            report "Held rename packet missed producer completion" severity failure;
+        cdb_bus <= (others => CDB_ENTRY_ZERO);
+        stall <= '0';
 
         report "[PASS] tb_talos_rename verification successful.";
         std.env.stop;
