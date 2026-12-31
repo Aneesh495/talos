@@ -193,7 +193,11 @@ def run_suite(tests, nvc, verbose=False):
             time_str = f"({res['time_ms']:.1f} ms)"
             print(f"  {status_str} {name_str} {desc_str} {time_str}")
             print(f"\n{RED}Error details for {t['name']}:{RESET}")
-            for line in res["message"].splitlines()[:15]:
+            lines = res["message"].splitlines()
+            # Startup metavalue warnings can otherwise hide the assertion
+            # that actually ended a simulation.
+            excerpt = lines if len(lines) <= 25 else lines[:5] + ["..."] + lines[-20:]
+            for line in excerpt:
                 print(f"    {line}")
             print()
 
