@@ -31,22 +31,37 @@ architecture sim of tb_talos_core is
     constant program : words_t := (
         x"00500093", x"00700113", x"002081B3", x"FFD18213",
         x"022082B3", x"0211C333", x"0221E3B3", x"00730433",
-        x"022204B3", x"00848533");
+        x"022204B3", x"00848533",
+        x"10002583", x"00458613", x"00062683", x"00168713");
     constant expected : words_t := (
         x"00000005", x"00000007", x"0000000C", x"00000009",
         x"00000023", x"00000002", x"00000005", x"00000007",
-        x"0000003F", x"00000046");
+        x"0000003F", x"00000046",
+        x"00000118", x"0000011C", x"A1B2C3D4", x"A1B2C3D5");
 
     function instruction_at(addr : unsigned(31 downto 0)) return std_logic_vector is
         variable offset : unsigned(31 downto 0);
     begin
-        if addr >= x"00001000" and addr < x"00001028" then
+        if addr >= x"00000100" and addr < x"00000120" then
+            case to_integer(addr(4 downto 2)) is
+                when 0 => return x"00000118";
+                when 1 => return x"11223344";
+                when 2 => return x"22334455";
+                when 3 => return x"33445566";
+                when 4 => return x"44556677";
+                when 5 => return x"55667788";
+                when 6 => return x"66778899";
+                when others => return x"A1B2C3D4";
+            end case;
+        end if;
+        if addr >= x"00001000" and addr < x"00001038" then
             offset := addr - unsigned'(x"00001000");
             return program(to_integer(offset(5 downto 2)));
         end if;
         return x"00000013";
     end function;
     signal finished : boolean := false;
+    signal data_refills : natural := 0;
 
 begin
 
@@ -81,6 +96,7 @@ begin
             m_axi_s2m.rlast   <= '0';
             m_axi_s2m.rid     <= (others => '0');
             beat_count        := 0;
+            data_refills <= 0;
         elsif rising_edge(clk) then
             -- Read channel responder (burst generator for instruction fetches)
             if m_axi_m2s.arvalid = '1' and m_axi_s2m.arready = '1' then
@@ -88,6 +104,10 @@ begin
                 m_axi_s2m.rid    <= m_axi_m2s.arid;
                 assert m_axi_s2m.rvalid = '0' report "AXI responder received overlapping burst" severity failure;
                 beat_addr := unsigned(m_axi_m2s.araddr);
+                if beat_addr = x"00000100" then
+                    data_refills <= data_refills + 1;
+                    assert m_axi_m2s.arlen = x"07" report "Data refill must be eight words" severity failure;
+                end if;
                 m_axi_s2m.rdata <= instruction_at(beat_addr);
                 m_axi_s2m.arready <= '0';
                 beat_count       := to_integer(unsigned(m_axi_m2s.arlen));
@@ -213,12 +233,13 @@ begin
         for cycle in 1 to 500 loop
             wait until rising_edge(clk);
             if finished then
-                report "[PASS] tb_talos_core ten architectural writes match the reference.";
+                assert data_refills = 1 report "Expected one data refill and a dependent cache hit" severity failure;
+                report "[PASS] tb_talos_core fourteen architectural writes, one data refill and one dependent cache hit match the reference.";
                 std.env.stop;
                 wait;
             end if;
         end loop;
-        assert false report "Addressed instruction sequence did not retire all ten expected writes" severity failure;
+        assert false report "Addressed instruction sequence did not retire all fourteen expected writes" severity failure;
         wait;
     end process;
 
