@@ -302,7 +302,8 @@ begin
                 if r_beat_cnt = 7 or m_axi_rlast = '1' then
                     mshr_refill_done <= '1';
                     mshr_refill_id   <= mshr_axi_req_id;
-                    mshr_refill_data <= r_line_buf(223 downto 0) & m_axi_rdata;
+                    -- Beat zero occupies the low word; the eighth beat is the high word.
+                    mshr_refill_data <= m_axi_rdata & r_line_buf(223 downto 0);
                     r_beat_cnt       <= 0;
                 else
                     r_beat_cnt <= r_beat_cnt + 1;
