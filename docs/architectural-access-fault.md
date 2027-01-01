@@ -13,3 +13,31 @@ The native oracle tracks actual committed destination tags against a shadow phys
 The first architectural fixture passed the previous RTL for mepc and mcause. Extending it to nonzero data offsets and mtval exposed an actual bug: the old load trap reported the instruction PC 0x80000010 instead of effective address 0x40000004. The memory result mux now publishes the selected precise address on a dedicated fault sideband alongside the memory CDB. A coalesced load retains its original line, word and byte selectors; a cold or misaligned store captures its original AGU address. The ROB captures this sideband only on its valid memory exception receipt and passes the saved value when that head traps. The trap controller selects the data address for data misalignment/access faults, keeping PC and value separate. The subsystem fixture also checks each coalesced target's exact address.
 
 This does not establish all memory ordering, missing terminal bus responses, writeback-machine-check recovery, arbitrary privileged instructions, or complete mtval reporting for all possible exception classes.
+
+
+## Natural load alignment
+
+The implemented data cache reads and formats bytes inside one 32-bit word. It
+does not implement a two-word or two-line read/merge for arbitrary unaligned
+halfword or word loads. The memory ingress therefore accepts all byte offsets,
+even halfword addresses, and word addresses divisible by four. Other supported
+load widths complete as a machine load-address-misaligned exception (cause 4)
+with the original effective address and ROB identity, before the LSQ can forward
+a value or request a cache fill. The fault carries no physical destination
+write. A concurrently completed MSHR retains its receipt until the exceptional
+CDB slot has been consumed.
+
+The physical test preloads a literal RV32I image, including aligned LW, LB, LH,
+LHU and dependent arithmetic. It exercises warm LH and LW, cold end-of-line
+LHU and cold LW; the handler checks cause 4, exact instruction PC and effective
+address, and resumes without the younger write or the faulting destination
+update. The cold halfword and word addresses must never emit AXI reads. The
+direct memory-subsystem fixture asserts the precise fault when it competes
+with an unrelated completing refill and checks that the refill survives with
+its original data and identity.
+
+    python3 tools/harness/runner.py --suite=unit --filter=tb_talos_load_alignment
+    python3 tools/harness/runner.py --suite=unit --filter=tb_talos_writeback
+
+These tests establish the implemented natural-alignment policy, not unaligned
+load support or comprehensive memory ordering.
