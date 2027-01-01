@@ -230,7 +230,7 @@ begin
         procedure full_load_window is
         begin
             arready <= '0';
-            for idx in 0 to LQ_ENTRIES-1 loop
+            for idx in 0 to LQ_DEPTH-1 loop
                 assert lsq_ready='1' report "Load window closed before all allocated targets" severity failure;
                 tag <= std_logic_vector(to_unsigned(16+idx, PHYS_REG_BITS));
                 issue_load(16#4000#+idx*32,idx);
@@ -240,7 +240,7 @@ begin
             assert arvalid='1' and araddr=x"00004000"
                 report "Stalled first request lost under full window" severity failure;
             arready <= '1';
-            for idx in 0 to LQ_ENTRIES-1 loop
+            for idx in 0 to LQ_DEPTH-1 loop
                 serve_load(16#4000#+idx*32,idx,16+idx);
             end loop;
             assert lsq_ready='1' report "Load window did not reopen after receipts" severity failure;
@@ -253,6 +253,7 @@ begin
     begin
         tick; tick; rst_n <= '1'; tick;
         full_load_window;
+        rst_n <= '0'; tick; rst_n <= '1'; tick;
         cold_load(16#C00#,26);
         same_line_targets;
         late_join_target;
