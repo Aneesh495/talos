@@ -811,6 +811,7 @@ begin
             ext_int              => ext_int,
             timer_int            => timer_int,
             sw_int               => sw_int,
+            interrupt_safe       => not (csr_pending or store_pending or retired_store or br_mispred_val or mem_order_viol),
             trap_redirect_valid  => trap_redir_val,
             trap_redirect_pc     => trap_redir_pc,
             branch_mispred_valid => br_mispred_val,

@@ -21,6 +21,7 @@ entity talos_trap_ctrl is
 
         -- CSR-qualified interrupt inputs (not the raw external lines)
         csr_int_pending     : in  std_logic;
+        irq_resume_pc        : in std_logic_vector(ADDR_WIDTH-1 downto 0);
         ext_int             : in  std_logic;
         timer_int           : in  std_logic;
         sw_int              : in  std_logic;
@@ -38,12 +39,12 @@ architecture rtl of talos_trap_ctrl is
 begin
 
     process(rob_trap_val, rob_trap_cause, rob_trap_pc,
-            csr_int_pending, ext_int, timer_int, sw_int)
+            csr_int_pending, irq_resume_pc, ext_int, timer_int, sw_int)
     begin
         if csr_int_pending = '1' then
             -- Asynchronous Interrupt (takes priority between instruction retirements)
             trap_fire_val   <= '1';
-            trap_fire_pc    <= rob_trap_pc;
+            trap_fire_pc    <= irq_resume_pc;
             trap_fire_tval  <= (others => '0');
             is_interrupt    <= '1';
 

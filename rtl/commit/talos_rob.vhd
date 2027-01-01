@@ -85,7 +85,10 @@ entity talos_rob is
         -- Branch Misprediction Redirect
         mispred_val         : out std_logic;
         mispred_pc          : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-        mispred_ckpt_id     : out std_logic_vector(CKPT_ID_BITS-1 downto 0)
+        mispred_ckpt_id     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
+        arch_redirect_valid : in std_logic := '0';
+        arch_redirect_pc    : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        arch_next_pc        : out std_logic_vector(ADDR_WIDTH-1 downto 0) := x"00001000"
     );
 end entity talos_rob;
 
@@ -180,7 +183,11 @@ begin
             mispred_val       <= '0';
             mispred_pc        <= (others => '0');
             mispred_ckpt_id   <= (others => '0');
+            arch_next_pc      <= x"00001000";
         elsif rising_edge(clk) then
+            if arch_redirect_valid = '1' then
+                arch_next_pc <= arch_redirect_pc;
+            end if;
             if flush = '1' then
                 for i in 0 to DEPTH-1 loop
                     rob(i).valid <= '0';
@@ -229,6 +236,7 @@ begin
                     next_rob(cur_tail).valid        := '1';
                     next_rob(cur_tail).complete     := '0';
                     next_rob(cur_tail).pc           := alloc_pc0;
+                    next_rob(cur_tail).target_pc    := std_logic_vector(unsigned(alloc_pc0) + 4);
                     if alloc_has_dest0='1' then
                         next_rob(cur_tail).rd_arch := alloc_rd_arch0;
                         next_rob(cur_tail).rd_phys := alloc_rd_phys0;
@@ -252,6 +260,7 @@ begin
                     next_rob(cur_tail).valid        := '1';
                     next_rob(cur_tail).complete     := '0';
                     next_rob(cur_tail).pc           := alloc_pc1;
+                    next_rob(cur_tail).target_pc    := std_logic_vector(unsigned(alloc_pc1) + 4);
                     if alloc_has_dest1='1' then
                         next_rob(cur_tail).rd_arch := alloc_rd_arch1;
                         next_rob(cur_tail).rd_phys := alloc_rd_phys1;
@@ -299,6 +308,7 @@ begin
                         commit_is_store0  <= next_rob(h0).is_store;
                         commit_is_branch0 <= next_rob(h0).is_branch;
                         commit_ckpt_id0   <= next_rob(h0).ckpt_id;
+                        arch_next_pc <= next_rob(h0).target_pc;
                         next_rob(h0).valid := '0';
                         cur_head  := (cur_head + 1) mod DEPTH;
                         cur_count := cur_count - 1;
@@ -313,6 +323,7 @@ begin
                         commit_is_store0  <= next_rob(h0).is_store;
                         commit_is_branch0 <= next_rob(h0).is_branch;
                         commit_ckpt_id0   <= next_rob(h0).ckpt_id;
+                        arch_next_pc <= next_rob(h0).target_pc;
                         next_rob(h0).valid := '0';
                         cur_head  := (cur_head + 1) mod DEPTH;
                         cur_count := cur_count - 1;
@@ -330,6 +341,7 @@ begin
                             commit_is_store1  <= next_rob(h1).is_store;
                             commit_is_branch1 <= next_rob(h1).is_branch;
                             commit_ckpt_id1   <= next_rob(h1).ckpt_id;
+                            arch_next_pc <= next_rob(h1).target_pc;
                             next_rob(h1).valid := '0';
                             cur_head  := (cur_head + 1) mod DEPTH;
                             cur_count := cur_count - 1;

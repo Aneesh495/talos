@@ -17,6 +17,7 @@ architecture sim of tb_talos_irq is
     signal csr_addr : std_logic_vector(11 downto 0) := (others=>'0');
     signal csr_wdata, csr_rdata, redirect_pc : std_logic_vector(31 downto 0);
     signal redirect, retire0, retire1 : std_logic;
+    signal interrupt_safe : std_logic := '1';
     signal alloc_idx, alloc_idx1 : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
     signal cdb : cdb_bus_t := (others=>CDB_ENTRY_ZERO);
 begin
@@ -37,7 +38,7 @@ begin
         commit_ckpt_id0=>open, commit_val1=>retire1, commit_rd_arch1=>open, commit_rd_phys1=>open,
         commit_old_phys1=>open, commit_is_store1=>open, commit_is_branch1=>open, commit_ckpt_id1=>open,
         csr_en=>csr_en, csr_addr=>csr_addr, csr_wdata=>csr_wdata, csr_op=>"01", csr_rdata=>csr_rdata,
-        mret_val=>mret, ext_int=>ext_irq, timer_int=>timer_irq, sw_int=>sw_irq,
+        mret_val=>mret, ext_int=>ext_irq, timer_int=>timer_irq, sw_int=>sw_irq, interrupt_safe=>interrupt_safe,
         trap_redirect_valid=>redirect, trap_redirect_pc=>redirect_pc,
         branch_mispred_valid=>open, branch_mispred_pc=>open, branch_mispred_ckpt=>open);
     process
@@ -118,6 +119,14 @@ begin
         check_csr(CSR_MEPC,x"800000C0","Interrupt after taken branch resumes at resolved target");
         take_irq(x"00000080",'0','0','1',x"80000007");
         check_csr(CSR_MEPC,x"800000C0","MRET restores the architectural next PC before another interrupt");
+        -- Eligibility can remain pending while a serialized side effect
+        -- owns the architectural boundary; no interrupt redirect may escape.
+        interrupt_safe<='0'; timer_irq<='1'; tick;
+        assert redirect='0' report "Interrupt escaped an unsafe retirement boundary" severity failure;
+        interrupt_safe<='1'; wait for 1 ns;
+        assert redirect='1' report "Pending interrupt lost when boundary became safe" severity failure;
+        tick; timer_irq<='0'; wait for 1 ns;
+        check_csr(CSR_MEPC,x"800000C0","Deferred interrupt retained next PC");
         report "[PASS] tb_talos_irq enabled interrupt priority, cause flag and architectural resume boundaries";
         stop;
     end process;
