@@ -59,7 +59,7 @@ begin
         for i in 0 to 3200 loop exit when done; tick; end loop;
         assert done and hint_seen="1111" report "Physical call/return program did not retire and resolve" severity failure;
         for i in 0 to 10 loop tick; end loop;
-        assert depth_seen=6 report "Expected six committed RAS transitions" severity failure;
+        assert depth_seen=7 report "Expected boot pop and six application RAS actions" severity failure;
         report "[PASS] tb_talos_committed_ras physical link hints and nested committed stack";
         stop;
     end process;
@@ -74,6 +74,8 @@ begin
             assert trap='0' report "Unexpected trap in return-stack fixture" severity failure;
             if resolved='1' then
                 case pkt.pc is
+                    when x"00001004" =>
+                        assert call_hint='0' and return_hint='1' report "Boot JR hint missing" severity failure;
                     when x"80000000" | x"80000008" =>
                         assert call_hint='1' and return_hint='0' report "JAL link hint missing at physical execution" severity failure;
                         hint_seen(0)<='1';
@@ -94,20 +96,33 @@ begin
     process
         alias tos is << signal .tb_talos_committed_ras.cpu.u_front.current_tos : std_logic_vector(4 downto 0) >>;
         alias top is << signal .tb_talos_committed_ras.cpu.u_front.ras_pop_addr : std_logic_vector(ADDR_WIDTH-1 downto 0) >>;
-        constant depths : regnums_t := (1,2,1,0,1,0);
-        constant links : words_t := (x"80000004",x"8000001C",x"80000004",x"00000000",x"8000000C",x"00000000");
-        variable prev : natural := 0;
+        alias first is << signal .tb_talos_committed_ras.cpu.commit_ras0 : ras_update_t >>;
+        alias second is << signal .tb_talos_committed_ras.cpu.commit_ras1 : ras_update_t >>;
+        constant depths : regnums_t := (0,1,2,1,0,1,0);
+        constant links : words_t := (x"00000000",x"80000004",x"8000001C",x"80000004",x"00000000",x"8000000C",x"00000000");
+        constant pushes : std_logic_vector(0 to 6) := "0110010";
         variable n : natural := 0;
-        variable actual : natural;
-    begin
-        wait until rising_edge(clk); wait for 1 ns;
-        if core_rst='1' then
-            actual:=to_integer(unsigned(tos));
-            if actual/=prev then
-                assert n<depths'length report "Unexpected return-stack mutation" severity failure;
-                assert actual=depths(n) and top=links(n) report "Committed RAS depth/link mismatch" severity failure;
-                prev:=actual; n:=n+1; depth_seen<=n;
+        variable depth : natural := 0;
+        variable link : std_logic_vector(31 downto 0) := (others=>'0');
+        procedure observe(action : ras_update_t) is
+        begin
+            if action.push='1' or action.pop='1' then
+                assert n<depths'length report "Unexpected retired return-stack action" severity failure;
+                assert action.push=pushes(n) and action.pop=not pushes(n)
+                    report "Wrong-path or incorrectly classified RAS retirement" severity failure;
+                if action.push='1' then
+                    assert action.link=links(n) report "Retired PC+4 link mismatch" severity failure;
+                end if;
+                depth:=depths(n); link:=links(n); n:=n+1;
             end if;
+        end procedure;
+    begin
+        wait until rising_edge(clk);
+        if core_rst='1' then
+            observe(first); observe(second);
+            wait for 1 ns;
+            assert unsigned(tos)=depth and top=link report "Committed RAS depth/link mismatch" severity failure;
+            depth_seen<=n;
         end if;
     end process;
     process

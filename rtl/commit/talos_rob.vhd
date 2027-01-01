@@ -32,6 +32,7 @@ entity talos_rob is
         alloc_is_store0     : in  std_logic;
         alloc_is_branch0    : in  std_logic;
         alloc_ckpt_id0      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
+        alloc_ras0          : in ras_update_t := RAS_UPDATE_ZERO;
 
         alloc_val1          : in  std_logic;
         alloc_pc1           : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -42,6 +43,7 @@ entity talos_rob is
         alloc_is_store1     : in  std_logic;
         alloc_is_branch1    : in  std_logic;
         alloc_ckpt_id1      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
+        alloc_ras1          : in ras_update_t := RAS_UPDATE_ZERO;
 
         rob_has_space1      : out std_logic;
         rob_has_space2      : out std_logic;
@@ -68,6 +70,7 @@ entity talos_rob is
         commit_is_store0    : out std_logic;
         commit_is_branch0   : out std_logic;
         commit_ckpt_id0     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
+        commit_ras0         : out ras_update_t := RAS_UPDATE_ZERO;
 
         commit_val1         : out std_logic;
         commit_rd_arch1     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
@@ -76,6 +79,7 @@ entity talos_rob is
         commit_is_store1    : out std_logic;
         commit_is_branch1   : out std_logic;
         commit_ckpt_id1     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
+        commit_ras1         : out ras_update_t := RAS_UPDATE_ZERO;
 
         -- Pipeline Trap / Exception Redirect
         trap_val            : out std_logic;
@@ -109,6 +113,7 @@ architecture rtl of talos_rob is
         is_store     : std_logic;
         is_branch    : std_logic;
         ckpt_id      : std_logic_vector(CKPT_ID_BITS-1 downto 0);
+        ras_update   : ras_update_t;
         mispredicted : std_logic;
         target_pc    : std_logic_vector(ADDR_WIDTH-1 downto 0);
         exception    : std_logic;
@@ -128,6 +133,7 @@ architecture rtl of talos_rob is
         is_store     => '0',
         is_branch    => '0',
         ckpt_id      => (others => '0'),
+        ras_update   => RAS_UPDATE_ZERO,
         mispredicted => '0',
         target_pc    => (others => '0'),
         exception    => '0',
@@ -169,6 +175,7 @@ begin
             commit_idx0       <= (others => '0');
             commit_idx1       <= (others => '0');
             commit_val0       <= '0';
+                commit_ras0 <= RAS_UPDATE_ZERO;
             commit_rd_arch0   <= (others => '0');
             commit_rd_phys0   <= (others => '0');
             commit_old_phys0  <= (others => '0');
@@ -176,6 +183,7 @@ begin
             commit_is_branch0 <= '0';
             commit_ckpt_id0   <= (others => '0');
             commit_val1       <= '0';
+                commit_ras1 <= RAS_UPDATE_ZERO;
             commit_rd_arch1   <= (others => '0');
             commit_rd_phys1   <= (others => '0');
             commit_old_phys1  <= (others => '0');
@@ -203,7 +211,9 @@ begin
                 tail_ptr    <= 0;
                 count_reg   <= 0;
                 commit_val0 <= '0';
+                commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_val1 <= '0';
+                commit_ras1 <= RAS_UPDATE_ZERO;
                 trap_val    <= '0';
                 mispred_val <= '0';
             else
@@ -212,7 +222,9 @@ begin
                 cur_tail    := tail_ptr;
                 cur_count   := count_reg;
                 commit_val0 <= '0';
+                commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_val1 <= '0';
+                commit_ras1 <= RAS_UPDATE_ZERO;
                 trap_val    <= '0';
                 mispred_val <= '0';
 
@@ -268,6 +280,7 @@ begin
                     next_rob(cur_tail).is_store     := alloc_is_store0;
                     next_rob(cur_tail).is_branch    := alloc_is_branch0;
                     next_rob(cur_tail).ckpt_id      := alloc_ckpt_id0;
+                    next_rob(cur_tail).ras_update   := alloc_ras0;
                     next_rob(cur_tail).mispredicted := '0';
                     next_rob(cur_tail).exception    := '0';
                     next_rob(cur_tail).exc_tval     := (others=>'0');
@@ -293,6 +306,7 @@ begin
                     next_rob(cur_tail).is_store     := alloc_is_store1;
                     next_rob(cur_tail).is_branch    := alloc_is_branch1;
                     next_rob(cur_tail).ckpt_id      := alloc_ckpt_id1;
+                    next_rob(cur_tail).ras_update   := alloc_ras1;
                     next_rob(cur_tail).mispredicted := '0';
                     next_rob(cur_tail).exception    := '0';
                     next_rob(cur_tail).exc_tval     := (others=>'0');
@@ -329,6 +343,7 @@ begin
                         commit_is_store0  <= next_rob(h0).is_store;
                         commit_is_branch0 <= next_rob(h0).is_branch;
                         commit_ckpt_id0   <= next_rob(h0).ckpt_id;
+                        commit_ras0 <= next_rob(h0).ras_update;
                         arch_next_pc <= next_rob(h0).target_pc;
                         next_rob(h0).valid := '0';
                         cur_head  := (cur_head + 1) mod DEPTH;
@@ -344,6 +359,7 @@ begin
                         commit_is_store0  <= next_rob(h0).is_store;
                         commit_is_branch0 <= next_rob(h0).is_branch;
                         commit_ckpt_id0   <= next_rob(h0).ckpt_id;
+                        commit_ras0 <= next_rob(h0).ras_update;
                         arch_next_pc <= next_rob(h0).target_pc;
                         next_rob(h0).valid := '0';
                         cur_head  := (cur_head + 1) mod DEPTH;
@@ -362,6 +378,7 @@ begin
                             commit_is_store1  <= next_rob(h1).is_store;
                             commit_is_branch1 <= next_rob(h1).is_branch;
                             commit_ckpt_id1   <= next_rob(h1).ckpt_id;
+                        commit_ras1 <= next_rob(h1).ras_update;
                             arch_next_pc <= next_rob(h1).target_pc;
                             next_rob(h1).valid := '0';
                             cur_head  := (cur_head + 1) mod DEPTH;

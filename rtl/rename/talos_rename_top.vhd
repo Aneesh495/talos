@@ -284,6 +284,8 @@ begin
                     out_bundle_reg(0).pred_ghr <= decode_bundle(0).pred_ghr;
                     out_bundle_reg(0).illegal_op  <= decode_bundle(0).illegal_op;
                     out_bundle_reg(0).instr_fault <= decode_bundle(0).instr_fault;
+                    out_bundle_reg(0).ras_update <= return_stack_hint(decode_bundle(0).br_op,
+                        decode_bundle(0).rd_arch, decode_bundle(0).rs1_arch, decode_bundle(0).pc);
                 else
                     out_bundle_reg(0) <= RENAME_PKT_ZERO;
                 end if;
@@ -323,6 +325,8 @@ begin
                     out_bundle_reg(1).pred_ghr <= decode_bundle(1).pred_ghr;
                     out_bundle_reg(1).illegal_op  <= decode_bundle(1).illegal_op;
                     out_bundle_reg(1).instr_fault <= decode_bundle(1).instr_fault;
+                    out_bundle_reg(1).ras_update <= return_stack_hint(decode_bundle(1).br_op,
+                        decode_bundle(1).rd_arch, decode_bundle(1).rs1_arch, decode_bundle(1).pc);
                 else
                     out_bundle_reg(1) <= RENAME_PKT_ZERO;
                 end if;

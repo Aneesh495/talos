@@ -45,6 +45,7 @@ architecture sim of tb_talos_rob is
     signal cdb_bus        : cdb_bus_t := (others => CDB_ENTRY_ZERO);
 
     -- Commit interface
+    signal alloc_ras0,alloc_ras1,commit_ras0,commit_ras1 : ras_update_t := RAS_UPDATE_ZERO;
     signal commit_val0    : std_logic;
     signal commit_val1    : std_logic;
     signal commit_rd_phys0: std_logic_vector(5 downto 0);
@@ -74,6 +75,7 @@ begin
             alloc_is_store0   => '0',
             alloc_is_branch0  => '0',
             alloc_ckpt_id0    => (others => '0'),
+            alloc_ras0        => alloc_ras0,
             alloc_val1        => alloc_val1,
             alloc_pc1         => alloc_pc1,
             alloc_rd_arch1    => alloc_rd_arch1,
@@ -83,6 +85,7 @@ begin
             alloc_is_store1   => '0',
             alloc_is_branch1  => '0',
             alloc_ckpt_id1    => (others => '0'),
+            alloc_ras1        => alloc_ras1,
             rob_has_space1    => rob_has_space1,
             rob_has_space2    => rob_has_space2,
             alloc_idx0_out    => alloc_idx0,
@@ -99,6 +102,7 @@ begin
             commit_is_store0  => open,
             commit_is_branch0 => open,
             commit_ckpt_id0   => open,
+            commit_ras0       => commit_ras0,
             commit_val1       => commit_val1,
             commit_rd_arch1   => commit_rd_arch1,
             commit_rd_phys1   => commit_rd_phys1,
@@ -106,6 +110,7 @@ begin
             commit_is_store1  => open,
             commit_is_branch1 => open,
             commit_ckpt_id1   => open,
+            commit_ras1       => commit_ras1,
             trap_val          => open,
             trap_pc           => open,
             trap_cause        => open,
@@ -134,6 +139,7 @@ begin
         target_idx1 := alloc_idx1;
         alloc_val0  <= '1';
         alloc_val1  <= '1';
+        alloc_ras0<=('1','0',x"80000004"); alloc_ras1<=('1','1',x"80000008");
         wait until rising_edge(clk);
         alloc_val0  <= '0';
         alloc_val1  <= '0';
@@ -151,6 +157,7 @@ begin
         assert commit_val0 = '0' and commit_val1 = '0'
             report "ROB committed out of order! Strict in-order commit violated." severity failure;
 
+        assert commit_ras0=RAS_UPDATE_ZERO and commit_ras1=RAS_UPDATE_ZERO report "Unretired hint escaped ROB" severity failure;
         -- 3. Now complete instruction 0 on CDB
         cdb_bus(0).valid    <= '1';
         cdb_bus(0).rob_idx  <= target_idx0;
@@ -165,12 +172,15 @@ begin
         assert commit_rd_phys0 = "100000" report "Inst 0 commit phys reg mismatch" severity failure;
         assert commit_val1 = '1' report "Inst 1 should commit" severity failure;
         assert commit_rd_phys1 = "100001" report "Inst 1 commit phys reg mismatch" severity failure;
+        assert commit_ras0=alloc_ras0 and commit_ras1=alloc_ras1 report "Dual retirement lost the distinct RAS actions" severity failure;
+        alloc_ras0<=RAS_UPDATE_ZERO; alloc_ras1<=RAS_UPDATE_ZERO;
 
         wait until rising_edge(clk);
         wait for 1 ns;
         assert commit_val0 = '0' and commit_val1 = '0'
             report "ROB should be empty after commits" severity failure;
 
+        assert commit_ras0=RAS_UPDATE_ZERO and commit_ras1=RAS_UPDATE_ZERO report "Idle retirement replayed a hint" severity failure;
         -- Branch/store encodings may carry nonzero raw rd bits. When no
         -- destination exists, neither lane may remap or free a register.
         target_idx0 := alloc_idx0; target_idx1 := alloc_idx1;

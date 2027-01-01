@@ -13,6 +13,7 @@ use work.talos_pkg.all;
 use work.talos_axi4_pkg.all;
 
 entity talos_front_top is
+    generic (COMMITTED_RAS : boolean := false);
     port (
         clk                  : in  std_logic;
         rst_n                : in  std_logic;
@@ -36,6 +37,7 @@ entity talos_front_top is
         resolve_is_call      : in  std_logic;
         resolve_is_return    : in  std_logic;
         resolve_conditional  : in std_logic := '1';
+        retire_ras0, retire_ras1 : in ras_update_t := RAS_UPDATE_ZERO;
 
         -- Egress Interface to Decode Stage
         decode_pop_count     : in  integer range 0 to FETCH_WIDTH;
@@ -79,6 +81,8 @@ architecture rtl of talos_front_top is
     signal ras_pop_addr   : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal ras_pop_valid  : std_logic;
     signal current_tos    : std_logic_vector(4 downto 0);
+    signal ras_first, ras_second : ras_update_t;
+    signal ras_restore_valid : std_logic;
 
     -- Branch selection signals
     signal pred_taken     : std_logic;
@@ -201,17 +205,26 @@ begin
         );
 
     -- 4. Return Address Stack
+    -- The physical CPU uses in-order retirement; a wrong-path fetch or
+    -- a redirect cannot mutate or restore its committed contents.
+    ras_first <= retire_ras0 when COMMITTED_RAS else
+        (fetch_accept and pred_taken and btb_hit and btb_is_call,
+         fetch_accept and pred_taken and btb_hit and btb_is_return,
+         std_logic_vector(unsigned(fetch_pc)+4));
+    ras_second <= retire_ras1 when COMMITTED_RAS else RAS_UPDATE_ZERO;
+    ras_restore_valid <= '0' when COMMITTED_RAS else branch_mispred_valid;
     u_ras : entity work.talos_ras
         port map (
             clk           => clk,
             rst_n         => rst_n,
-            push_valid    => fetch_accept and pred_taken and btb_hit and btb_is_call,
-            push_addr     => std_logic_vector(unsigned(fetch_pc) + 4),
-            pop_valid     => fetch_accept and pred_taken and btb_hit and btb_is_return,
+            push_valid    => ras_first.push,
+            push_addr     => ras_first.link,
+            pop_valid     => ras_first.pop,
+            second_update => ras_second,
             pop_addr      => ras_pop_addr,
             pop_valid_out => ras_pop_valid,
             current_tos   => current_tos,
-            restore_valid => branch_mispred_valid,
+            restore_valid => ras_restore_valid,
             restore_tos   => restore_tos
         );
 

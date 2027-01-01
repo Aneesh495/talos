@@ -244,6 +244,16 @@ package talos_pkg is
     -- -------------------------------------------------------------------------
     -- Renamed and Dispatched Instruction Packet
     -- -------------------------------------------------------------------------
+    -- RISC-V implicit hints carry both actions for coroutine switches.
+    type ras_update_t is record
+        push : std_logic;
+        pop  : std_logic;
+        link : std_logic_vector(ADDR_WIDTH-1 downto 0);
+    end record;
+    constant RAS_UPDATE_ZERO : ras_update_t := ('0','0',(others=>'0'));
+    function return_stack_hint(op : branch_op_t; rd, rs1 : std_logic_vector(ARCH_REG_BITS-1 downto 0);
+                               pc : std_logic_vector(ADDR_WIDTH-1 downto 0)) return ras_update_t;
+
     type rename_pkt_t is record
         valid        : std_logic;
         pc           : std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -278,6 +288,7 @@ package talos_pkg is
         pred_ghr    : std_logic_vector(9 downto 0);
         illegal_op   : std_logic;
         instr_fault  : std_logic;
+        ras_update   : ras_update_t;
     end record rename_pkt_t;
 
     type rename_bundle_t is array (0 to ISSUE_WIDTH-1) of rename_pkt_t;
@@ -315,7 +326,8 @@ package talos_pkg is
         pred_target  => (others => '0'),
         pred_ghr    => (others => '0'),
         illegal_op   => '0',
-        instr_fault  => '0'
+        instr_fault  => '0',
+        ras_update   => RAS_UPDATE_ZERO
     );
 
     -- -------------------------------------------------------------------------
@@ -391,6 +403,23 @@ package talos_pkg is
 end package talos_pkg;
 
 package body talos_pkg is
+    function return_stack_hint(op : branch_op_t; rd, rs1 : std_logic_vector(ARCH_REG_BITS-1 downto 0);
+                               pc : std_logic_vector(ADDR_WIDTH-1 downto 0)) return ras_update_t is
+        variable result : ras_update_t := RAS_UPDATE_ZERO;
+        variable rd_link, rs1_link : boolean;
+    begin
+        rd_link := rd="00001" or rd="00101";
+        rs1_link := rs1="00001" or rs1="00101";
+        if op=BR_JAL then
+            if rd_link then result.push:='1'; end if;
+        elsif op=BR_JALR then
+            if rd_link then result.push:='1'; end if;
+            if rs1_link and (not rd_link or rd/=rs1) then result.pop:='1'; end if;
+        end if;
+        if result.push='1' then result.link:=std_logic_vector(unsigned(pc)+4); end if;
+        return result;
+    end function;
+
 
     function bool_to_sl(b : boolean) return std_logic is
     begin

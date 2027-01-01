@@ -218,6 +218,7 @@ architecture rtl of talos_core is
     signal dcache_bready      : std_logic;
 
     -- Commit Retirement Signals
+    signal commit_ras0, commit_ras1 : ras_update_t;
     signal commit_val0        : std_logic;
     signal commit_rd_arch0    : std_logic_vector(ARCH_REG_BITS-1 downto 0);
     signal commit_rd_phys0    : std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -343,6 +344,7 @@ begin
 
     -- 1. Front-End Subsystem
     u_front : entity work.talos_front_top
+        generic map (COMMITTED_RAS => true)
         port map (
             clk                  => clk,
             rst_n                => rst_n,
@@ -359,8 +361,10 @@ begin
             resolve_ghr          => rs_alu_iss_pkt0.pred_ghr,
             resolve_taken        => br_act_taken,
             resolve_mispred      => br_mispred_det,
-            resolve_is_call      => '0',
-            resolve_is_return    => '0',
+            resolve_is_call      => rs_alu_iss_pkt0.ras_update.push,
+            resolve_is_return    => rs_alu_iss_pkt0.ras_update.pop,
+            retire_ras0          => commit_ras0,
+            retire_ras1          => commit_ras1,
             resolve_conditional  => rs_alu_iss_pkt0.is_branch,
             decode_pop_count     => decode_pop_cnt,
             fetch_bundle_out     => fetch_bundle,
@@ -782,6 +786,7 @@ begin
             alloc_is_store0      => rename_bundle(0).is_store,
             alloc_is_branch0     => rename_bundle(0).is_branch,
             alloc_ckpt_id0       => rename_bundle(0).ckpt_id,
+            alloc_ras0           => rename_bundle(0).ras_update,
             alloc_val1           => rob_alloc_val1,
             alloc_pc1            => rename_bundle(1).pc,
             alloc_rd_arch1       => rename_bundle(1).rd_arch,
@@ -791,6 +796,7 @@ begin
             alloc_is_store1      => rename_bundle(1).is_store,
             alloc_is_branch1     => rename_bundle(1).is_branch,
             alloc_ckpt_id1       => rename_bundle(1).ckpt_id,
+            alloc_ras1           => rename_bundle(1).ras_update,
             rob_has_space1       => rob_has_space1,
             rob_has_space2       => rob_has_space2,
             rob_empty            => rob_empty,
@@ -812,6 +818,7 @@ begin
             commit_is_store0     => commit_is_store0,
             commit_is_branch0    => commit_is_branch0,
             commit_ckpt_id0      => commit_ckpt_id0,
+            commit_ras0          => commit_ras0,
             commit_val1          => commit_val1,
             commit_rd_arch1      => commit_rd_arch1,
             commit_rd_phys1      => commit_rd_phys1,
@@ -819,6 +826,7 @@ begin
             commit_is_store1     => commit_is_store1,
             commit_is_branch1    => commit_is_branch1,
             commit_ckpt_id1      => commit_ckpt_id1,
+            commit_ras1          => commit_ras1,
             csr_en               => csr_write_en,
             csr_addr             => rs_alu_iss_pkt0.imm(11 downto 0),
             csr_wdata            => csr_write_data,
