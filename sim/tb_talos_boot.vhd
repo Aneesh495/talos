@@ -19,6 +19,8 @@ architecture sim of tb_talos_boot is
     signal branch_seen : std_logic_vector(5 downto 0) := (others=>'0');
     signal predicted_backedge : boolean := false;
     signal csr_writes : natural := 0;
+    signal trap_csr_writes : natural := 0;
+    signal trap_redirects : natural := 0;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
     -- Literal RV32I image, crossing the physical BRAM cache-line boundary.
@@ -33,14 +35,27 @@ architecture sim of tb_talos_boot is
         x"03500113", x"340111F3", x"34002273", x"340162F3",
         x"34027373", x"00000463", x"34001FF3", x"340023F3",
         x"340064F3", x"34003573", x"34001073", x"34002473",
-        x"00000013", x"00000013");
-    constant expected_regs : regnums_t := (1,2,3,4,5,6,7,8,9,10,11,11,10,11,10,11,10,12,2,3,4,5,6,7,9,10,8);
+        x"00000013", x"00000013",
+        -- Explicit machine trap vector in physical BRAM, then two fault paths.
+        x"0D008693", x"30569073", x"00000073", x"05500713",
+        x"00100073", x"06600793", x"0400006F", x"00000013",
+        x"00000013", x"00000013", x"00000013", x"00000013",
+        x"00000013", x"00000013",
+        -- Handler at 0x800000D0: capture cause, PC, tval and advance mepc.
+        x"342028F3", x"34102973", x"343029F3", x"00490A13",
+        x"341A1073", x"30200073", x"00000013", x"00000013",
+        x"07700813", x"00000013", x"00000013");
+    constant expected_regs : regnums_t := (1,2,3,4,5,6,7,8,9,10,11,11,10,11,10,11,10,12,2,3,4,5,6,7,9,10,8,
+        13,17,18,19,20,14,17,18,19,20,15,16);
     constant expected : words_t := (x"80000000", x"80000005", x"00000007", x"8000000C",
         x"8000001C", x"80000020", x"80000021", x"80000030", x"80000032",
         x"00000003", x"00000000", x"00000002", x"00000002",
         x"00000004", x"00000001", x"00000006", x"00000000", x"00000007",
         x"00000035", x"00000000", x"00000035", x"00000035",
-        x"00000037", x"00000033", x"00000033", x"00000033", x"00000000");
+        x"00000037", x"00000033", x"00000033", x"00000033", x"00000000",
+        x"800000D0", x"0000000B", x"800000A0", x"00000000", x"800000A4",
+        x"00000055", x"00000003", x"800000A8", x"00000000", x"800000AC",
+        x"00000066", x"00000077");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -77,8 +92,10 @@ begin
         assert branch_seen="111111" report "Missing physical BRAM branch resolution" severity failure;
         assert predicted_backedge report "Backward BNE never exercised a taken front-end prediction" severity failure;
         assert csr_writes=4 report "CSR write count: read-only or wrong-path operation wrote the bank" severity failure;
+        assert trap_csr_writes=3 report "Expected mtvec and two mepc writes" severity failure;
+        assert trap_redirects=4 report "Expected exactly two trap and two MRET redirects" severity failure;
         for i in 0 to 5 loop tick; end loop;
-        report "[PASS] tb_talos_boot physical BRAM branch targets and twenty-seven architectural writes including machine scratch CSR operations retired";
+        report "[PASS] tb_talos_boot physical BRAM branch targets and thirty-nine architectural writes including machine scratch and precise trap returns retired";
         stop;
     end process;
     process(clk)
@@ -137,6 +154,22 @@ begin
         end if;
     end process;
     process(clk)
+        alias redirect is << signal .tb_talos_boot.cpu.trap_redir_val : std_logic >>;
+        alias target is << signal .tb_talos_boot.cpu.trap_redir_pc : std_logic_vector(ADDR_WIDTH-1 downto 0) >>;
+    begin
+        if rising_edge(clk) and core_rst='1' and redirect='1' then
+            case trap_redirects is
+                when 0 => assert target=x"800000D0" report "ECALL redirect mismatch" severity failure;
+                when 1 => assert target=x"800000A4" report "First MRET redirect mismatch" severity failure;
+                when 2 => assert target=x"800000D0" report "EBREAK redirect mismatch" severity failure;
+                when 3 => assert target=x"800000AC" report "Second MRET redirect mismatch" severity failure;
+                when others => assert false report "Additional trap redirect" severity failure;
+            end case;
+            trap_redirects<=trap_redirects+1;
+        end if;
+    end process;
+
+    process(clk)
         alias enable is << signal .tb_talos_boot.cpu.csr_write_en : std_logic >>;
         alias data is << signal .tb_talos_boot.cpu.csr_write_data : std_logic_vector(XLEN-1 downto 0) >>;
         alias pkt is << signal .tb_talos_boot.cpu.rs_alu_iss_pkt0 : rename_pkt_t >>;
@@ -154,7 +187,7 @@ begin
                 assert alloc0='0' and alloc1='0' report "Younger allocation while CSR pending" severity failure;
             end if;
             if enable='1' then
-                assert pkt.imm(11 downto 0)=x"340" report "Unexpected CSR write address" severity failure;
+                if pkt.imm(11 downto 0)=x"340" then
                 case csr_writes is
                     when 0 => assert pkt.imm(13 downto 12)="01" and data=x"00000035" severity failure;
                     when 1 => assert pkt.imm(13 downto 12)="10" and data=x"00000002" severity failure;
@@ -163,6 +196,16 @@ begin
                     when others => assert false report "Extra CSR write" severity failure;
                 end case;
                 csr_writes<=csr_writes+1;
+                else
+                    assert pkt.imm(13 downto 12)="01" report "Unexpected trap CSR operation" severity failure;
+                    case trap_csr_writes is
+                        when 0 => assert pkt.imm(11 downto 0)=x"305" and data=x"800000D0" severity failure;
+                        when 1 => assert pkt.imm(11 downto 0)=x"341" and data=x"800000A4" severity failure;
+                        when 2 => assert pkt.imm(11 downto 0)=x"341" and data=x"800000AC" severity failure;
+                        when others => assert false report "Unexpected extra trap CSR write" severity failure;
+                    end case;
+                    trap_csr_writes<=trap_csr_writes+1;
+                end if;
             end if;
         end if;
     end process;
