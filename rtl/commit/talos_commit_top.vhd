@@ -84,6 +84,7 @@ entity talos_commit_top is
         ext_int             : in  std_logic;
         timer_int           : in  std_logic;
         sw_int              : in  std_logic;
+        interrupt_safe      : in std_logic := '1';
 
         -- Front-End Pipeline Redirects
         trap_redirect_valid : out std_logic;
@@ -104,6 +105,8 @@ architecture rtl of talos_commit_top is
     signal csr_int_pend   : std_logic;
     signal csr_ext_pend, csr_timer_pend, csr_sw_pend : std_logic;
     signal trap_interrupt : std_logic;
+    signal architectural_next_pc : std_logic_vector(ADDR_WIDTH-1 downto 0);
+    signal irq_eligible : std_logic;
     signal trap_vector    : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal mret_pc        : std_logic_vector(ADDR_WIDTH-1 downto 0);
 
@@ -114,12 +117,14 @@ architecture rtl of talos_commit_top is
 
 begin
 
+    irq_eligible <= csr_int_pend and interrupt_safe and not mret_val;
+
     -- 1. Reorder Buffer
     u_rob : entity work.talos_rob
         port map (
             clk                 => clk,
             rst_n               => rst_n,
-            flush               => flush or trap_fire_val,
+            flush               => flush or trap_fire_val or mret_val,
             alloc_val0          => alloc_val0,
             alloc_pc0           => alloc_pc0,
             alloc_rd_arch0      => alloc_rd_arch0,
@@ -170,7 +175,10 @@ begin
             trap_epc            => rob_trap_epc,
             mispred_val         => branch_mispred_valid,
             mispred_pc          => branch_mispred_pc,
-            mispred_ckpt_id     => branch_mispred_ckpt
+            mispred_ckpt_id     => branch_mispred_ckpt,
+            arch_redirect_valid => trap_redirect_valid,
+            arch_redirect_pc    => trap_redirect_pc,
+            arch_next_pc        => architectural_next_pc
         );
 
     -- 2. Trap Controller
@@ -179,7 +187,8 @@ begin
             rob_trap_val    => rob_trap_val,
             rob_trap_cause  => rob_trap_cause,
             rob_trap_pc     => rob_trap_epc,
-            csr_int_pending => csr_int_pend,
+            csr_int_pending => irq_eligible,
+            irq_resume_pc   => architectural_next_pc,
             ext_int         => csr_ext_pend,
             timer_int       => csr_timer_pend,
             sw_int          => csr_sw_pend,
