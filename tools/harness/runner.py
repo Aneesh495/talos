@@ -23,6 +23,7 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 UNIT_TESTS = [
+    {"name": "tb_talos_bram", "description": "SoC BRAM burst ownership and synchronous readback", "vhd": "sim/tb_talos_bram.vhd", "category": "unit"},
     {"name": "tb_talos_writeback", "description": "Dirty victim burst data and independent AXI write handshakes", "vhd": "sim/tb_talos_writeback.vhd", "category": "unit"},
     {"name": "tb_talos_axi_read", "description": "AXI read ownership and stalled-burst handshakes", "vhd": "sim/tb_talos_axi_read.vhd", "category": "unit"},
     {

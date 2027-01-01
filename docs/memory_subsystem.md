@@ -97,3 +97,9 @@ Talos connects to memory and peripherals via an AXI4 crossbar hierarchy:
    - **Synchronous BRAM** (`0x8000_0000`): Primary low-latency scratchpad memory.
    - **16550 UART** (`0x1000_0000`): Full-duplex serial console with 16-byte FIFO buffers and baud rate generator.
    - **Core-Local Interruptor (CLINT)** (`0x0200_0000`): Provides 64-bit `mtime` and `mtimecmp` registers driving timer interrupt lines to the CPU core.
+
+### Synchronous BRAM transaction boundary
+
+The mapped BRAM accepts one owner at a time at base `0x80000000`, prioritizing AW if both address channels are offered. Its supported transfers are aligned 32-bit incrementing bursts entirely within the configured memory window and a single 4 KiB AXI boundary. AW captures address, ID and length before accepting W; each accepted beat advances by four bytes, and byte enables preserve masked bytes. Invalid address, size, burst or lock requests generate SLVERR without modifying RAM. A WLAST mismatch generates SLVERR and suppresses the mismatched beat; earlier correctly accepted words are not rolled back. This is not transactional burst atomicity.
+
+A read has an issue edge (synchronous memory access), a capture edge, and a stable response held until RREADY. Each accepted response advances exactly one word; the final beat is valid even when RREADY was already high. The state machine serializes reads and writes to the single RAM port, not a pipelined bandwidth optimization. The native `tb_talos_bram` test exercises eight distinct words, independent address/data arrival, masked writes, response stalls, invalid range and WLAST, and readback. The fabric's crossbar ownership and system-wide exception recovery remain separate.
