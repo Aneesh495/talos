@@ -39,3 +39,26 @@ backedge and retired x12 before the third x11 update. This is a bounded
 architectural sequence and does not establish prediction accuracy,
 dual-lane branch prediction, all checkpoint history, full ISA support,
 or hardware frequency/timing.
+
+## Physical dirty-line acceptance
+
+The separate physical-memory fixture preloads a literal program and seven
+data lines using the host side of the actual AXI crossbar and BRAM
+controller. It reads a word at 0x80000100, commits a byte store to offset 1
+and reads 0x11225544 instead of the initial 0x11223344. Six dependent
+pointer loads then target distinct 32-byte lines separated by 0x800 bytes.
+With 64 sets, these lines all occupy the same data-cache set, which has four
+ways. Dependencies fix the load order independently of instruction issue
+timing.
+
+The monitor checks the physical writeback address 0x80000100, AWLEN=7,
+each of the eight data words and full strobes, WLAST only on the last beat,
+and the accepted successful B response. A subsequent dependent read of the
+original line must follow that response and retire the modified word. The
+native run exercises thirteen literal register writes and an actual second
+physical read of the evicted line, not an LSQ-forwarded-only observation.
+
+This is evidence for one same-set dirty eviction and byte-lane store
+sequence through the integrated SoC. It does not prove all replacement
+histories, concurrent same-line miss coalescing, cache coherence, reset
+persistence, full memory ordering, or FPGA timing.
