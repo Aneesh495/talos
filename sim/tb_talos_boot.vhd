@@ -16,16 +16,22 @@ architecture sim of tb_talos_boot is
     signal rom_m, uart_m, timer_m : axil_m2s_t;
     signal rom_s : axil_s2m_t;
     signal boot_fetch, done : boolean := false;
-    signal branch_seen : std_logic_vector(3 downto 0) := (others=>'0');
+    signal branch_seen : std_logic_vector(5 downto 0) := (others=>'0');
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
+    type regnums_t is array(natural range <>) of natural;
     -- Literal RV32I image, crossing the physical BRAM cache-line boundary.
     -- The three skipped instructions write x31, x30, x29 if flushed incorrectly.
     constant program : words_t := (x"00508113", x"00000013", x"00700193", x"00310233",
         x"00420463", x"06300F93", x"008002EF", x"06300F13",
         x"00428313", x"00319463", x"00130393", x"01830467",
-        x"06300E93", x"00000013", x"00240493", x"00000013");
+        x"06300E93", x"00000013", x"00240493", x"00000013",
+        x"00300513", x"00000593", x"00258593", x"FFF50513",
+        x"FE051CE3", x"00158613", x"00000013", x"00000013");
+    constant expected_regs : regnums_t := (1,2,3,4,5,6,7,8,9,10,11,11,10,11,10,11,10,12);
     constant expected : words_t := (x"80000000", x"80000005", x"00000007", x"8000000C",
-        x"8000001C", x"80000020", x"80000021", x"80000030", x"80000032");
+        x"8000001C", x"80000020", x"80000021", x"80000030", x"80000032",
+        x"00000003", x"00000000", x"00000002", x"00000002",
+        x"00000004", x"00000001", x"00000006", x"00000000", x"00000007");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -41,7 +47,7 @@ begin
         procedure tick is begin wait until rising_edge(clk); wait for 1 ns; end procedure;
     begin
         tick; rst_n<='1'; tick;
-        host_m.awaddr<=x"80000000"; host_m.awid<=x"A"; host_m.awlen<=x"0F"; host_m.awvalid<='1'; wait for 1 ns;
+        host_m.awaddr<=x"80000000"; host_m.awid<=x"A"; host_m.awlen<=x"17"; host_m.awvalid<='1'; wait for 1 ns;
         for i in 0 to 30 loop exit when fabric_s.awready='1'; tick; end loop;
         assert fabric_s.awready='1' report "Preboot AW timed out" severity failure;
         tick; host_m.awvalid<='0';
@@ -57,11 +63,11 @@ begin
         assert fabric_s.bvalid='1' and fabric_s.bid=x"A" and fabric_s.bresp=AXI4_RESP_OKAY
             report "Preboot write not acknowledged" severity failure;
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
-        for i in 0 to 600 loop exit when done; tick; end loop;
+        for i in 0 to 1200 loop exit when done; tick; end loop;
         assert done and boot_fetch report "Boot did not retire the physical BRAM branch program" severity failure;
-        assert branch_seen="1111" report "Missing physical BRAM branch resolution" severity failure;
+        assert branch_seen="111111" report "Missing physical BRAM branch resolution" severity failure;
         for i in 0 to 5 loop tick; end loop;
-        report "[PASS] tb_talos_boot physical BRAM branch targets and nine architectural writes retired";
+        report "[PASS] tb_talos_boot physical BRAM branch targets and eighteen architectural writes retired";
         stop;
     end process;
     process(clk)
@@ -93,6 +99,9 @@ begin
                         assert taken='1' and actual_target=x"80000038" and link=x"80000030"
                             report "JALR wrong direction/target/link" severity failure;
                         branch_seen(3)<='1';
+                    when x"80000050" =>
+                        assert actual_target=x"80000048" report "Backward BNE wrong target" severity failure;
+                        if taken='1' then branch_seen(4)<='1'; else branch_seen(5)<='1'; end if;
                     when others => null;
                 end case;
             end if;
@@ -123,7 +132,7 @@ begin
             end if;
             if valid='1' and unsigned(arch)/=0 and n<expected'length then
                 dest:=to_integer(unsigned(arch)); tag:=to_integer(unsigned(phys));
-                assert dest=n+1 and written(tag) report "Unexpected boot retirement register x" & integer'image(dest) & " tag " & integer'image(tag) & " expected x" & integer'image(n+1) severity failure;
+                assert dest=expected_regs(n) and written(tag) report "Unexpected boot retirement register x" & integer'image(dest) & " tag " & integer'image(tag) & " expected x" & integer'image(expected_regs(n)) severity failure;
                 assert values(tag)=expected(n)
                     report "Boot retirement x" & integer'image(dest) & " got " & to_hstring(values(tag))
                          & " expected " & to_hstring(expected(n)) severity failure;
