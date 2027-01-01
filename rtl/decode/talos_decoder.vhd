@@ -19,6 +19,7 @@ entity talos_decoder is
         instr       : in  std_logic_vector(INSTR_WIDTH-1 downto 0);
         pred_taken  : in  std_logic;
         pred_target : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
+        instr_fault : in std_logic := '0';
         dec_pkt     : out decode_pkt_t
     );
 end entity talos_decoder;
@@ -45,7 +46,7 @@ begin
             imm_z => imm_z
         );
 
-    process(instr_valid, pc, instr, pred_taken, pred_target,
+    process(instr_valid, pc, instr, pred_taken, pred_target, instr_fault,
             imm_i, imm_s, imm_b, imm_u, imm_j, imm_z)
         variable pkt    : decode_pkt_t;
         variable opcode : std_logic_vector(6 downto 0);
@@ -328,6 +329,14 @@ begin
             end case;
         end if;
 
+        if instr_valid='1' and instr_fault='1' then
+            -- A fault token occupies a real retirement slot; never decode
+            -- the placeholder bytes as an architectural instruction.
+            pkt := DECODE_PKT_ZERO;
+            pkt.valid := '1'; pkt.pc := pc;
+            pkt.fu_type := FU_ALU0;
+            pkt.instr_fault := '1';
+        end if;
         dec_pkt <= pkt;
     end process;
 

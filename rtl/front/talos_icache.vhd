@@ -32,6 +32,8 @@ entity talos_icache is
         fetch_data1     : out std_logic_vector(INSTR_WIDTH-1 downto 0);
         fetch_valid0    : out std_logic;
         fetch_valid1    : out std_logic;
+        fetch_fault     : out std_logic := '0';
+        fault_accept    : in std_logic := '1';
 
         -- AXI4 Memory Interface (Line Refills)
         m_axi_araddr    : out std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -70,7 +72,8 @@ architecture rtl of talos_icache is
         ST_IDLE,
         ST_REFILL_ADDR,
         ST_REFILL_DATA,
-        ST_REFILL_DONE
+        ST_REFILL_DONE,
+        ST_FAULT
     );
     signal state_reg : state_t := ST_IDLE;
 
@@ -80,6 +83,8 @@ architecture rtl of talos_icache is
     signal refill_idx  : integer range 0 to SETS-1 := 0;
     signal refill_tag  : std_logic_vector(TAG_BITS-1 downto 0) := (others => '0');
     signal discard_refill : std_logic := '0';
+    signal refill_error, refill_cancelled : std_logic := '0';
+    signal refill_pc : std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
     -- Address decomposition
     signal req_idx    : integer range 0 to SETS-1;
@@ -100,6 +105,7 @@ begin
     hit_way0  <= '1' when (val_way0(req_idx) = '1' and tag_way0(req_idx) = req_tag) else '0';
     hit_way1  <= '1' when (val_way1(req_idx) = '1' and tag_way1(req_idx) = req_tag) else '0';
     cache_hit <= hit_way0 or hit_way1;
+    fetch_fault <= '1' when state_reg=ST_FAULT and fetch_addr=refill_pc and flush='0' else '0';
 
     -- Output instruction multiplexing
     process(cache_hit, hit_way0, hit_way1, req_idx, word_idx, data_way0, data_way1, state_reg)
@@ -155,11 +161,14 @@ begin
             refill_idx    <= 0;
             refill_tag    <= (others => '0');
             discard_refill <= '0';
+            refill_error <= '0'; refill_cancelled <= '0';
+            refill_pc <= (others=>'0');
         elsif rising_edge(clk) then
             if flush='1' then
                 val_way0 <= (others => '0');
                 val_way1 <= (others => '0');
                 discard_refill <= '1';
+                refill_cancelled <= '1';
             end if;
             case state_reg is
                 when ST_IDLE =>
@@ -167,10 +176,12 @@ begin
                     m_axi_rready <= '0';
                     beat_count <= 0;
                     discard_refill <= '0';
+                    refill_error <= '0'; refill_cancelled <= '0';
                     if flush='0' and fetch_req='1' then
                         if cache_hit='0' then
                             m_axi_araddr <= fetch_addr(ADDR_WIDTH-1 downto 5) & "00000";
                             m_axi_arvalid <= '1';
+                            refill_pc <= fetch_addr;
                             refill_idx <= req_idx;
                             refill_tag <= req_tag;
                             if plru_bits(req_idx)='0' then victim_way<=0;
@@ -189,7 +200,9 @@ begin
                     end if;
                 when ST_REFILL_DATA =>
                     if m_axi_rvalid='1' then
-                        if m_axi_rresp/=AXI4_RESP_OKAY then discard_refill<='1'; end if;
+                        if m_axi_rresp/=AXI4_RESP_OKAY then
+                            discard_refill<='1'; refill_error<='1';
+                        end if;
                         if discard_refill='0' and flush='0' and m_axi_rresp=AXI4_RESP_OKAY then
                             refill_line(beat_count) <= m_axi_rdata;
                         end if;
@@ -198,6 +211,10 @@ begin
                             if beat_count=7 and discard_refill='0' and flush='0'
                                and m_axi_rresp=AXI4_RESP_OKAY then
                                 state_reg <= ST_REFILL_DONE;
+                            elsif refill_cancelled='0' and flush='0' and fetch_addr=refill_pc and
+                                  (refill_error='1' or m_axi_rresp/=AXI4_RESP_OKAY) then
+                                -- A completed bus error belongs to the original exact PC.
+                                state_reg <= ST_FAULT;
                             else
                                 discard_refill <= '1';
                                 state_reg <= ST_IDLE;
@@ -224,6 +241,10 @@ begin
                         end if;
                     end if;
                     state_reg <= ST_IDLE;
+                when ST_FAULT =>
+                    if flush='1' or fetch_addr/=refill_pc or fault_accept='1' then
+                        state_reg <= ST_IDLE;
+                    end if;
             end case;
         end if;
     end process;

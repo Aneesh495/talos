@@ -88,6 +88,8 @@ architecture rtl of talos_front_top is
     signal icache_data1   : std_logic_vector(INSTR_WIDTH-1 downto 0);
     signal icache_valid0  : std_logic;
     signal icache_valid1  : std_logic;
+    signal icache_fault, fault_accept : std_logic;
+    signal fault_queued : std_logic := '0';
 
     -- Fetch Buffer signals
     signal buf_in_bundle  : fetch_bundle_t;
@@ -119,7 +121,18 @@ begin
         end if;
     end process;
 
-    fetch_stall <= stall or buf_almost_full;
+    fetch_stall <= stall or buf_almost_full or fault_queued;
+    fault_accept <= icache_fault and not fetch_stall and not flush and
+                    not branch_mispred_valid and not trap_redirect_valid;
+    process(clk,rst_n)
+    begin
+        if rst_n='0' then fault_queued<='0';
+        elsif rising_edge(clk) then
+            if flush='1' or branch_mispred_valid='1' or trap_redirect_valid='1' then
+                fault_queued<='0';
+            elsif fault_accept='1' then fault_queued<='1'; end if;
+        end if;
+    end process;
     fetch_accept <= icache_ready and icache_valid0 and not fetch_stall and not flush
                     and not branch_mispred_valid and not trap_redirect_valid;
     pc_stall <= not fetch_accept;
@@ -207,6 +220,8 @@ begin
             fetch_data1   => icache_data1,
             fetch_valid0  => icache_valid0,
             fetch_valid1  => icache_valid1,
+            fetch_fault   => icache_fault,
+            fault_accept  => fault_accept,
             m_axi_araddr  => m_axi_araddr,
             m_axi_arlen   => m_axi_arlen,
             m_axi_arsize  => m_axi_arsize,
@@ -221,12 +236,13 @@ begin
         );
 
     -- Assemble bundle for Fetch Buffer
-    buf_in_bundle(0).valid       <= icache_valid0 and fetch_accept;
+    buf_in_bundle(0).valid       <= (icache_valid0 and fetch_accept) or fault_accept;
     buf_in_bundle(0).pc          <= fetch_pc;
     buf_in_bundle(0).instr       <= icache_data0;
     buf_in_bundle(0).pred_taken  <= pred_taken;
     buf_in_bundle(0).pred_target <= pred_target;
     buf_in_bundle(0).is_rvc      <= '0';
+    buf_in_bundle(0).instr_fault <= fault_accept;
 
     buf_in_bundle(1).valid       <= icache_valid1 and fetch_accept and not pred_taken;
     buf_in_bundle(1).pc          <= std_logic_vector(unsigned(fetch_pc) + 4);
@@ -234,6 +250,7 @@ begin
     buf_in_bundle(1).pred_taken  <= '0';
     buf_in_bundle(1).pred_target <= (others => '0');
     buf_in_bundle(1).is_rvc      <= '0';
+    buf_in_bundle(1).instr_fault <= '0';
 
     -- 6. Decoupled Fetch Buffer
     u_fetch_buffer : entity work.talos_fetch_buffer
