@@ -91,6 +91,8 @@ architecture rtl of talos_core is
     signal alu0_cause         : std_logic_vector(4 downto 0);
     signal csr_dispatch_ok    : std_logic;
     signal csr_write_en       : std_logic;
+    signal csr_write_requested: std_logic;
+    signal csr_access_illegal : std_logic;
     signal csr_write_data     : std_logic_vector(XLEN-1 downto 0);
     signal store_pending      : std_logic := '0';
     signal store_release      : std_logic := '0';
@@ -244,12 +246,20 @@ begin
                       br_link_val when rs_alu_iss_pkt0.is_jump = '1' else alu0_res;
     csr_write_data <= std_logic_vector(resize(unsigned(rs_alu_iss_pkt0.imm(18 downto 14)), XLEN))
                       when rs_alu_iss_pkt0.use_imm = '1' else prf_rdata0;
+    -- The source encoding, not its runtime value, determines whether
+    -- CSRRS/CSRRC (including immediate forms) request a modification.
+    csr_write_requested <= '1' when rs_alu_iss_pkt0.imm(13 downto 12) = "01" or
+        (rs_alu_iss_pkt0.imm(13 downto 12) /= "00" and
+         rs_alu_iss_pkt0.imm(18 downto 14) /= "00000") else '0';
+    csr_access_illegal <= '1' when rs_alu_iss_pkt0.is_csr = '1' and
+        rs_alu_iss_pkt0.imm(13 downto 12) /= "00" and
+        (not csr_implemented(rs_alu_iss_pkt0.imm(11 downto 0)) or
+         (rs_alu_iss_pkt0.imm(11 downto 10) = "11" and csr_write_requested = '1'))
+        else '0';
     csr_write_en <= '1' when rs_alu_iss_val0 = '1' and rs_alu_iss_pkt0.is_csr = '1' and
-                    rs_alu_iss_pkt0.illegal_op = '0' and csr_pending = '1' and
+                    rs_alu_iss_pkt0.illegal_op = '0' and csr_access_illegal = '0' and csr_pending = '1' and
                     trap_redir_val = '0' and br_mispred_val = '0' and mem_order_viol = '0' and
-                    (rs_alu_iss_pkt0.imm(13 downto 12) = "01" or
-                     (rs_alu_iss_pkt0.imm(13 downto 12) /= "00" and
-                      rs_alu_iss_pkt0.imm(18 downto 14) /= "00000")) else '0';
+                    csr_write_requested = '1' else '0';
 
     -- Decode only legal machine SYSTEM instructions using the same metadata.
     system_ecall <= '1' when rs_alu_iss_pkt0.is_csr = '1' and
@@ -261,8 +271,8 @@ begin
     system_mret <= '1' when rs_alu_iss_pkt0.is_csr = '1' and
         rs_alu_iss_pkt0.illegal_op = '0' and rs_alu_iss_pkt0.imm(13 downto 12) = "00" and
         rs_alu_iss_pkt0.imm(11 downto 0) = x"302" else '0';
-    alu0_exception <= rs_alu_iss_pkt0.illegal_op or system_ecall or system_ebreak;
-    alu0_cause <= CAUSE_ILLEGAL_INSTR when rs_alu_iss_pkt0.illegal_op = '1' else
+    alu0_exception <= rs_alu_iss_pkt0.illegal_op or csr_access_illegal or system_ecall or system_ebreak;
+    alu0_cause <= CAUSE_ILLEGAL_INSTR when rs_alu_iss_pkt0.illegal_op = '1' or csr_access_illegal = '1' else
                   CAUSE_ECALL_M_MODE when system_ecall = '1' else
                   CAUSE_BREAKPOINT when system_ebreak = '1' else
                   CAUSE_ILLEGAL_INSTR;

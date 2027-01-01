@@ -60,7 +60,8 @@ begin
             trap_fire_val   <= '1';
             trap_fire_pc    <= rob_trap_pc;
             trap_fire_cause <= rob_trap_cause;
-            if rob_trap_cause = CAUSE_ECALL_M_MODE or rob_trap_cause = CAUSE_BREAKPOINT then
+            if rob_trap_cause = CAUSE_ECALL_M_MODE or rob_trap_cause = CAUSE_BREAKPOINT or
+               rob_trap_cause = CAUSE_ILLEGAL_INSTR then
                 trap_fire_tval <= (others => '0');
             else
                 trap_fire_tval <= rob_trap_pc;
