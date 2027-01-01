@@ -19,7 +19,7 @@ entity talos_trap_ctrl is
         rob_trap_cause      : in  std_logic_vector(4 downto 0);
         rob_trap_pc         : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
 
-        -- CSR Interrupt Inputs
+        -- CSR-qualified interrupt inputs (not the raw external lines)
         csr_int_pending     : in  std_logic;
         ext_int             : in  std_logic;
         timer_int           : in  std_logic;
@@ -48,11 +48,11 @@ begin
             is_interrupt    <= '1';
 
             if ext_int = '1' then
-                trap_fire_cause <= '1' & INT_CAUSE_M_EXTERNAL;
+                trap_fire_cause <= '0' & INT_CAUSE_M_EXTERNAL;
             elsif sw_int = '1' then
-                trap_fire_cause <= '1' & INT_CAUSE_M_SOFTWARE;
+                trap_fire_cause <= '0' & INT_CAUSE_M_SOFTWARE;
             else
-                trap_fire_cause <= '1' & INT_CAUSE_M_TIMER;
+                trap_fire_cause <= '0' & INT_CAUSE_M_TIMER;
             end if;
 
         elsif rob_trap_val = '1' then

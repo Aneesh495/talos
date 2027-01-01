@@ -25,6 +25,7 @@ RESET = "\033[0m"
 UNIT_TESTS = [
     {"name": "tb_talos_icache", "description": "Instruction cache redirect ownership and malformed refill rejection", "vhd": "sim/tb_talos_icache.vhd", "category": "unit"},
     {"name": "tb_talos_boot", "description": "ROM redirect and physical BRAM instruction retirement", "vhd": "sim/tb_talos_boot.vhd", "category": "unit"},
+    {"name": "tb_talos_irq", "description": "Machine interrupt qualification and cause encoding", "vhd": "sim/tb_talos_irq.vhd", "category": "unit"},
     {"name": "tb_talos_memory", "description": "Physical BRAM store, dirty eviction and dependent reload", "vhd": "sim/tb_talos_memory.vhd", "category": "unit"},
     {"name": "tb_talos_xbar", "description": "SoC address ownership, ROM read burst and decode errors", "vhd": "sim/tb_talos_xbar.vhd", "category": "unit"},
     {"name": "tb_talos_bram", "description": "SoC BRAM burst ownership and synchronous readback", "vhd": "sim/tb_talos_bram.vhd", "category": "unit"},

@@ -30,6 +30,7 @@ entity talos_csr is
         trap_in_val : in  std_logic;
         trap_in_pc  : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
         trap_in_cau : in  std_logic_vector(4 downto 0);
+        trap_in_interrupt : in std_logic := '0';
         trap_in_tval: in  std_logic_vector(XLEN-1 downto 0);
 
         -- Trap Return (MRET)
@@ -43,7 +44,10 @@ entity talos_csr is
 
         -- Hardware Outputs to Core
         trap_vector : out std_logic_vector(ADDR_WIDTH-1 downto 0);
-        int_pending : out std_logic
+        int_pending : out std_logic;
+        ext_pending : out std_logic;
+        timer_pending : out std_logic;
+        sw_pending : out std_logic
     );
 end entity talos_csr;
 
@@ -73,12 +77,12 @@ begin
     trap_vector <= mtvec_reg;
     mret_pc     <= mepc_reg;
 
-    -- Interrupt pending when enabled in mstatus and mie
-    int_pending <= mstatus_reg(3) and (
-        (mie_reg(11) and ext_int) or
-        (mie_reg(7)  and timer_int) or
-        (mie_reg(3)  and sw_int)
-    );
+    -- Keep individual enabled sources distinct from raw pending lines.
+    -- The aggregate only announces eligibility; priority uses qualified bits.
+    ext_pending <= mstatus_reg(3) and mie_reg(11) and ext_int;
+    timer_pending <= mstatus_reg(3) and mie_reg(7) and timer_int;
+    sw_pending <= mstatus_reg(3) and mie_reg(3) and sw_int;
+    int_pending <= ext_pending or timer_pending or sw_pending;
 
     -- Combinational CSR Read Multiplexer
     process(csr_addr, mstatus_reg, misa_reg, mie_reg, mtvec_reg,
@@ -159,7 +163,7 @@ begin
             -- Handle Hardware Trap Entry
             if trap_in_val = '1' then
                 mepc_reg       <= trap_in_pc;
-                mcause_reg     <= (31 downto 5 => '0') & trap_in_cau;
+                mcause_reg     <= trap_in_interrupt & (30 downto 5 => '0') & trap_in_cau;
                 mtval_reg      <= trap_in_tval;
                 minstret_write_pending <= '0';
                 mstatus_reg(7) <= mstatus_reg(3); -- MPIE <= MIE
