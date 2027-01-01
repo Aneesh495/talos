@@ -158,4 +158,22 @@ package talos_rv32_pkg is
     constant INT_CAUSE_M_TIMER         : std_logic_vector(3 downto 0) := "0111"; -- 7
     constant INT_CAUSE_M_EXTERNAL      : std_logic_vector(3 downto 0) := "1011"; -- 11
 
+    -- Addresses with a defined read path in the current machine CSR bank.
+    function csr_implemented(addr : std_logic_vector(11 downto 0)) return boolean;
 end package talos_rv32_pkg;
+
+package body talos_rv32_pkg is
+    function csr_implemented(addr : std_logic_vector(11 downto 0)) return boolean is
+    begin
+        case addr is
+            when CSR_MSTATUS | CSR_MISA | CSR_MIE | CSR_MTVEC |
+                 CSR_MSCRATCH | CSR_MEPC | CSR_MCAUSE | CSR_MTVAL | CSR_MIP |
+                 CSR_MCYCLE | CSR_MCYCLEH | CSR_MINSTRET | CSR_MINSTRETH |
+                 CSR_CYCLE | CSR_INSTRET | CSR_MVENDORID | CSR_MARCHID |
+                 CSR_MIMPID | CSR_MHARTID =>
+                return true;
+            when others =>
+                return false;
+        end case;
+    end function;
+end package body talos_rv32_pkg;
