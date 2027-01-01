@@ -36,10 +36,20 @@ The verification environment for Talos employs a multi-tiered validation methodo
 
 ## 2. VHDL Unit and Integration Testbenches
 
-The test suite in `sim/` contains 15 dedicated self-checking VHDL testbenches compiled and simulated with `nvc`:
+The test suite in `sim/` contains 25 dedicated self-checking VHDL testbenches compiled and simulated with `nvc`:
 
 | Testbench | Target Module | Scope of Verification |
 |:---|:---|:---|
+| `tb_talos_access_fault.vhd` | Physical core, AXI crossbar and BRAM | Actual unmapped load/store bus faults, exact cause/PC, old destination preserved, younger instructions suppressed and clean reload. |
+| `tb_talos_icache.vhd` | Instruction cache | Redirect ownership and malformed refill rejection. |
+| `tb_talos_boot.vhd` | Physical core, boot ROM and BRAM | Branch, CSR, synchronous trap and exact retirement fixtures. |
+| `tb_talos_irq.vhd` | Machine interrupt qualification | Cause encoding and interrupt eligibility. |
+| `tb_talos_irq_boot.vhd` | Physical core/BRAM | Timer interrupt at committed store boundary. |
+| `tb_talos_irq_branch.vhd` | Physical core/BRAM | External interrupt after taken-branch recovery. |
+| `tb_talos_irq_csr.vhd` | Physical core/BRAM | Software interrupt after serialized CSR write. |
+| `tb_talos_memory.vhd` | Physical core/BRAM | Cold byte store, dirty eviction and dependent reload. |
+| `tb_talos_xbar.vhd` | SoC AXI crossbar | Address ownership, ROM read burst and decode errors. |
+| `tb_talos_bram.vhd` | SoC BRAM controller | Burst ownership and synchronous readback. |
 | `tb_talos_writeback.vhd` | `talos_mem_top.vhd` | Cold word/byte/halfword allocation, delayed AR/R, a failed read, redirect with reused ROB identity; two eight-beat dirty victims, independent AW/W stalls and successful/failed B. |
 | `tb_talos_axi_read.vhd` | `talos_axi4_master.vhd` | Stalled read address arbitration and accepted final-beat ownership. |
 | `tb_talos_pkg.vhd` | `talos_pkg.vhd` | Type definitions, record pack/unpack, bitfield slicing, encoding constants. |
@@ -116,7 +126,7 @@ These files are not currently compiled or executed by the standard native workfl
 The Python regression runner uses NVC to analyze `tools/harness/rtl.f` in a fresh work library before compiling, elaborating, and running each selected testbench:
 
 ```bash
-# Run all 15 VHDL testbenches
+# Run all 25 VHDL testbenches
 python3 tools/harness/runner.py --suite=all
 
 # Run specific functional group
