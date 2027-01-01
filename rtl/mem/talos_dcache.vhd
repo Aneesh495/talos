@@ -276,11 +276,12 @@ begin
                     valid_mem(rf_idx)(victim_way) <= '1';
                     dirty_mem(rf_idx)(victim_way) <= '0';
 
-                    -- Update PLRU tree
+                    -- Vector bit 0 is the root, bit 1 the left child,
+                    -- bit 2 the right child. Preserve the untouched subtree.
                     case victim_way is
-                        when 0 => plru_tree(rf_idx) <= '0' & '0' & tree(2);
-                        when 1 => plru_tree(rf_idx) <= '0' & '1' & tree(2);
-                        when 2 => plru_tree(rf_idx) <= '1' & tree(1) & '0';
+                        when 0 => plru_tree(rf_idx) <= tree(2) & '0' & '0';
+                        when 1 => plru_tree(rf_idx) <= tree(2) & '1' & '0';
+                        when 2 => plru_tree(rf_idx) <= '0' & tree(1) & '1';
                         when 3 => plru_tree(rf_idx) <= '1' & tree(1) & '1';
                         when others => null;
                     end case;

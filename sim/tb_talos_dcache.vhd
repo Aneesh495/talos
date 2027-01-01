@@ -37,6 +37,10 @@ architecture sim of tb_talos_dcache is
     signal refill_wr_val    : std_logic := '0';
     signal refill_wr_addr   : std_logic_vector(31 downto 0) := (others => '0');
     signal refill_wr_data   : std_logic_vector(255 downto 0) := (others => '0');
+    signal refill_ready, evict_valid : std_logic;
+    signal evict_ready : std_logic := '1';
+    signal evict_address : std_logic_vector(31 downto 0);
+    signal evict_data : std_logic_vector(255 downto 0);
 
 begin
 
@@ -75,10 +79,11 @@ begin
             refill_wr_val    => refill_wr_val,
             refill_wr_addr   => refill_wr_addr,
             refill_wr_data   => refill_wr_data,
-            evict_wr_val     => open,
-            evict_wr_addr    => open,
-            evict_wr_data    => open,
-            evict_wr_ready   => '1'
+            refill_wr_ready  => refill_ready,
+            evict_wr_val     => evict_valid,
+            evict_wr_addr    => evict_address,
+            evict_wr_data    => evict_data,
+            evict_wr_ready   => evict_ready
         );
 
     process
@@ -186,6 +191,29 @@ begin
                 assert load_hit_data=std_logic_vector(to_unsigned(n,32)) severity failure;
             end if;
         end loop;
+        load_req_val <= '0';
+        -- A simultaneous retired store must be included in the copied line.
+        evict_ready <= '0';
+        refill_wr_addr <= x"80003000"; refill_wr_data(31 downto 0) <= x"00000004";
+        refill_wr_val <= '1'; store_commit_val <= '1'; store_commit_dat <= x"B16B00B5";
+        wait until rising_edge(clk); wait for 1 ns;
+        refill_wr_val <= '0'; store_commit_val <= '0';
+        assert evict_valid='1' and evict_address=x"80001000" and evict_data(31 downto 0)=x"B16B00B5"
+            report "Copied dirty victim missed simultaneous retired store" severity failure;
+        assert refill_ready='0' report "Busy victim buffer advertised refill acceptance" severity failure;
+
+        -- Hold the next refill while the old dirty line is not accepted.
+        refill_wr_val <= '1'; refill_wr_addr <= x"80003800"; refill_wr_data(31 downto 0) <= x"00000005";
+        flush <= '1'; wait until rising_edge(clk); wait for 1 ns; flush <= '0';
+        wait until rising_edge(clk); wait for 1 ns;
+        assert evict_valid='1' and evict_data(31 downto 0)=x"B16B00B5" and refill_ready='0'
+            report "Stalled dirty victim lost ownership across flush or refill" severity failure;
+        load_req_val <= '1'; load_addr <= x"80003800"; wait for 1 ns;
+        assert load_hit_val='0' report "Unaccepted refill became resident" severity failure;
+        evict_ready <= '1'; wait until rising_edge(clk); wait for 1 ns;
+        refill_wr_val <= '0';
+        assert load_hit_val='1' and load_hit_data=x"00000005"
+            report "Held refill not installed upon victim acceptance" severity failure;
         report "[PASS] tb_talos_dcache verification successful.";
         std.env.stop;
     end process;
