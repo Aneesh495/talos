@@ -44,6 +44,7 @@ entity talos_mshr is
         refill_data     : in  std_logic_vector(LINE_SIZE_BITS-1 downto 0);
 
         -- CDB Broadcast for Pending Load Targets
+        cdb_ready       : in  std_logic := '1';
         cdb_val         : out std_logic;
         cdb_tag         : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         cdb_rob_idx     : out std_logic_vector(ROB_INDEX_BITS-1 downto 0);
@@ -60,7 +61,8 @@ architecture rtl of talos_mshr is
 
     type mshr_entry_t is record
         valid       : std_logic;
-        dispatched  : std_logic; -- Sent to AXI4 bus
+        dispatched  : std_logic; -- Owns or shares an accepted line request
+        ready       : std_logic; -- Completed backing line, awaits CDB
         line_addr   : std_logic_vector(ADDR_WIDTH-1 downto 5);
         word_offset : std_logic_vector(2 downto 0);
         byte_offset : std_logic_vector(1 downto 0);
@@ -73,6 +75,7 @@ architecture rtl of talos_mshr is
     signal entries : mshr_array_t := (others => (
         valid       => '0',
         dispatched  => '0',
+        ready       => '0',
         line_addr   => (others => '0'),
         word_offset => (others => '0'),
         byte_offset => (others => '0'),
@@ -86,6 +89,12 @@ architecture rtl of talos_mshr is
 
     signal merge_found   : boolean;
     signal merge_idx     : integer range 0 to DEPTH-1;
+    signal response_active : boolean;
+    signal response_idx : integer range 0 to DEPTH-1;
+    signal response_line : std_logic_vector(LINE_SIZE_BITS-1 downto 0) := (others => '0');
+    signal response_addr : std_logic_vector(ADDR_WIDTH-1 downto 5) := (others => '0');
+    signal install_window : std_logic := '0';
+    signal window_match : boolean;
 
 begin
 
@@ -117,13 +126,38 @@ begin
         merge_idx     <= i_merg;
     end process;
 
-    mshr_full     <= bool_to_sl(not free_id_found and not merge_found);
-    mshr_merged   <= bool_to_sl(merge_found);
-    alloc_idx_out <= std_logic_vector(to_unsigned(merge_idx, INDEX_BITS)) when merge_found else
-                     std_logic_vector(to_unsigned(free_id_idx, INDEX_BITS));
+    window_match <= install_window = '1' and alloc_addr(ADDR_WIDTH-1 downto 5) = response_addr;
+    -- Each target consumes a slot even when it shares an existing fetch.
+    mshr_full <= bool_to_sl(not free_id_found);
+    mshr_merged <= bool_to_sl(merge_found or window_match);
+    alloc_idx_out <= std_logic_vector(to_unsigned(free_id_idx, INDEX_BITS));
+
+    -- Retain a completed line while its independently tagged targets
+    -- serialize through the memory CDB. Higher-priority hits may stall it.
+    process(all)
+        variable found : boolean;
+        variable idx : integer range 0 to DEPTH-1;
+        variable word_index : integer range 0 to 7;
+        variable word32 : std_logic_vector(31 downto 0);
+    begin
+        found := false; idx := 0;
+        for i in 0 to DEPTH-1 loop
+            if entries(i).valid = '1' and entries(i).ready = '1' and not found then
+                found := true; idx := i;
+            end if;
+        end loop;
+        response_active <= found;
+        response_idx <= idx;
+        word_index := to_integer(unsigned(entries(idx).word_offset));
+        word32 := response_line((word_index+1)*32-1 downto word_index*32);
+        cdb_val <= bool_to_sl(found) and not flush;
+        cdb_tag <= entries(idx).rd_phys;
+        cdb_rob_idx <= entries(idx).rob_idx;
+        cdb_data <= format_load_word(word32, entries(idx).byte_offset, entries(idx).mem_op);
+    end process;
 
     -- Search for pending undispatched entries to send to AXI4 Master
-    process(entries)
+    process(entries, response_active, install_window)
         variable f   : boolean;
         variable idx : integer range 0 to DEPTH-1;
     begin
@@ -136,88 +170,83 @@ begin
             end if;
         end loop;
 
-        axi_req_val     <= bool_to_sl(f);
+        axi_req_val     <= bool_to_sl(f and not response_active and install_window = '0');
         axi_req_mshr_id <= std_logic_vector(to_unsigned(idx, INDEX_BITS));
         axi_req_addr    <= entries(idx).line_addr & "00000";
     end process;
 
-    -- MSHR State Machine and Refill Handler
+    -- Only one backing line may be returned while a response cohort
+    -- owns the shared buffer. The arbiter consumes axi_req_val with ready.
     process(clk, rst_n)
-        variable ref_idx  : integer range 0 to DEPTH-1;
-        variable w_off    : integer range 0 to 7;
-        variable word32   : std_logic_vector(31 downto 0);
-        variable ext_data : std_logic_vector(31 downto 0);
+        variable ref_idx : integer range 0 to DEPTH-1;
+        variable incoming_match : boolean;
+        variable completed_match : boolean;
     begin
         if rst_n = '0' then
             for i in 0 to DEPTH-1 loop
-                entries(i).valid      <= '0';
+                entries(i).valid <= '0';
                 entries(i).dispatched <= '0';
+                entries(i).ready <= '0';
             end loop;
-            cdb_val      <= '0';
-            cdb_tag      <= (others => '0');
-            cdb_rob_idx  <= (others => '0');
-            cdb_data     <= (others => '0');
+            response_line <= (others => '0');
+            response_addr <= (others => '0');
+            install_window <= '0';
             cache_wr_val <= '0';
-            cache_wr_addr<= (others => '0');
-            cache_wr_data<= (others => '0');
+            cache_wr_addr <= (others => '0');
+            cache_wr_data <= (others => '0');
         elsif rising_edge(clk) then
+            cache_wr_val <= '0';
+            install_window <= '0';
             if flush = '1' then
                 for i in 0 to DEPTH-1 loop
                     entries(i).valid <= '0';
+                    entries(i).ready <= '0';
                 end loop;
-                cdb_val      <= '0';
-                cache_wr_val <= '0';
             else
-                cdb_val      <= '0';
-                cache_wr_val <= '0';
-
-                -- Mark dispatched when AXI accepts
-                for i in 0 to DEPTH-1 loop
-                    if entries(i).valid = '1' and entries(i).dispatched = '0' and axi_req_ready = '1' then
-                        entries(i).dispatched <= '1';
-                        exit;
-                    end if;
-                end loop;
-
-                -- Allocate incoming miss
-                if alloc_val = '1' and free_id_found and not merge_found then
-                    entries(free_id_idx).valid       <= '1';
-                    entries(free_id_idx).dispatched  <= '0';
-                    entries(free_id_idx).line_addr   <= alloc_addr(ADDR_WIDTH-1 downto 5);
-                    entries(free_id_idx).word_offset <= alloc_addr(4 downto 2);
-                    entries(free_id_idx).byte_offset <= alloc_addr(1 downto 0);
-                    entries(free_id_idx).rob_idx     <= alloc_rob_idx;
-                    entries(free_id_idx).rd_phys     <= alloc_rd_phys;
-                    entries(free_id_idx).mem_op      <= alloc_op;
+                if response_active and cdb_ready = '1' then
+                    entries(response_idx).valid <= '0';
+                    entries(response_idx).ready <= '0';
                 end if;
 
-                -- Handle Completed Refill from AXI4
-                if refill_done_val = '1' then
-                    ref_idx := to_integer(unsigned(refill_mshr_id));
+                if axi_req_val = '1' and axi_req_ready = '1' then
+                    entries(to_integer(unsigned(axi_req_mshr_id))).dispatched <= '1';
+                end if;
 
-                    if entries(ref_idx).valid = '1' then
-                        -- Extract requested 32-bit word from the 256-bit cache line
-                        w_off  := to_integer(unsigned(entries(ref_idx).word_offset));
-                        word32 := refill_data((w_off+1)*32-1 downto w_off*32);
+                ref_idx := to_integer(unsigned(refill_mshr_id));
+                if refill_done_val = '1' and entries(ref_idx).valid = '1' then
+                    -- Existing targets all share the same line. Do not
+                    -- overwrite their destination or subword selectors.
+                    assert not response_active report "Overlapping completed MSHR response lines" severity failure;
+                    response_line <= refill_data;
+                    response_addr <= entries(ref_idx).line_addr;
+                    install_window <= '1';
+                    for i in 0 to DEPTH-1 loop
+                        if entries(i).valid = '1' and entries(i).line_addr = entries(ref_idx).line_addr then
+                            entries(i).ready <= '1';
+                            entries(i).dispatched <= '1';
+                        end if;
+                    end loop;
+                    cache_wr_val <= '1';
+                    cache_wr_addr <= entries(ref_idx).line_addr & "00000";
+                    cache_wr_data <= refill_data;
+                end if;
 
-                        -- Sign-extension / formatting based on mem_op
-                        ext_data := format_load_word(word32, entries(ref_idx).byte_offset,
-                                                     entries(ref_idx).mem_op);
-
-                        -- Broadcast on CDB
-                        cdb_val     <= '1';
-                        cdb_tag     <= entries(ref_idx).rd_phys;
-                        cdb_rob_idx <= entries(ref_idx).rob_idx;
-                        cdb_data    <= ext_data;
-
-                        -- Write refilled 256-bit line into L1 D-Cache
-                        cache_wr_val  <= '1';
-                        cache_wr_addr <= entries(ref_idx).line_addr & "00000";
-                        cache_wr_data <= refill_data;
-
-                        -- Free MSHR slot
-                        entries(ref_idx).valid <= '0';
-                    end if;
+                -- One independent slot per target. Join both an in-flight
+                -- cohort and a returning line during its cache-install edge.
+                if alloc_val = '1' and free_id_found then
+                    incoming_match := refill_done_val = '1' and entries(ref_idx).valid = '1'
+                        and entries(ref_idx).line_addr = alloc_addr(ADDR_WIDTH-1 downto 5);
+                    completed_match := window_match or
+                        (merge_found and entries(merge_idx).ready = '1') or incoming_match;
+                    entries(free_id_idx).valid <= '1';
+                    entries(free_id_idx).dispatched <= bool_to_sl(merge_found or completed_match);
+                    entries(free_id_idx).ready <= bool_to_sl(completed_match);
+                    entries(free_id_idx).line_addr <= alloc_addr(ADDR_WIDTH-1 downto 5);
+                    entries(free_id_idx).word_offset <= alloc_addr(4 downto 2);
+                    entries(free_id_idx).byte_offset <= alloc_addr(1 downto 0);
+                    entries(free_id_idx).rob_idx <= alloc_rob_idx;
+                    entries(free_id_idx).rd_phys <= alloc_rd_phys;
+                    entries(free_id_idx).mem_op <= alloc_op;
                 end if;
             end if;
         end if;

@@ -152,6 +152,7 @@ architecture rtl of talos_mem_top is
     signal mshr_refill_data   : std_logic_vector(255 downto 0);
 
     signal mshr_cdb_val       : std_logic;
+    signal mshr_cdb_ready     : std_logic;
     signal mshr_cdb_tag       : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal mshr_cdb_rob       : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
     signal mshr_cdb_data      : std_logic_vector(XLEN-1 downto 0);
@@ -352,6 +353,7 @@ begin
             refill_done_val => mshr_refill_done,
             refill_mshr_id  => mshr_refill_id,
             refill_data     => mshr_refill_data,
+            cdb_ready       => mshr_cdb_ready,
             cdb_val         => mshr_cdb_val,
             cdb_tag         => mshr_cdb_tag,
             cdb_rob_idx     => mshr_cdb_rob,
@@ -360,6 +362,8 @@ begin
             cache_wr_addr   => mshr_cache_wr_addr,
             cache_wr_data   => mshr_cache_wr_data
         );
+
+    mshr_cdb_ready <= not (store_fault_val or lsq_fwd_val or dcache_hit_val or flush);
 
     -- Multiplex CDB Load output: LSQ store forward, Cache hit, or MSHR refill
     process(all)
@@ -404,7 +408,7 @@ begin
     refill_can_offer <= '1' when refill_state = REF_IDLE and flush = '0' and
         wb_state = WB_IDLE and dcache_evict_val = '0' and cache_refill_ready = '1' else '0';
     cold_offer <= '1' when refill_can_offer = '1' and cold_state = COLD_WAIT and
-        mshr_axi_req_val = '0' else '0';
+        mshr_axi_req_val = '0' and mshr_cdb_val = '0' else '0';
     mshr_offer_ready <= '1' when refill_can_offer = '1' and
         (cold_state = COLD_IDLE or (cold_state = COLD_WAIT and cold_offer = '0')) else '0';
     cache_install_val <= cold_fill_done or mshr_cache_wr_val;

@@ -16,6 +16,7 @@ architecture sim of tb_talos_writeback is
     signal addr, data : std_logic_vector(31 downto 0) := (others => '0');
     signal cv, ce : std_logic;
     signal ci : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
+    signal ct : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal cd : std_logic_vector(31 downto 0);
     signal araddr, rdata, awaddr, wdata : std_logic_vector(31 downto 0) := (others => '0');
     signal arlen, awlen : std_logic_vector(7 downto 0);
@@ -41,7 +42,7 @@ begin
         agu_val=>agu, agu_is_store=>st, agu_addr=>addr, agu_data=>data,
         agu_rob_idx=>rob, agu_rd_phys=>tag, agu_mem_op=>op,
         commit_store=>commit, commit_rob_idx=>rob,
-        mem_cdb_val=>cv, mem_cdb_tag=>open, mem_cdb_rob_idx=>ci, mem_cdb_data=>cd,
+        mem_cdb_val=>cv, mem_cdb_tag=>ct, mem_cdb_rob_idx=>ci, mem_cdb_data=>cd,
         mem_cdb_exc=>ce, mem_cdb_exc_cause=>cause, mem_order_violation=>open, violation_rob_idx=>open,
         m_axi_araddr=>araddr, m_axi_arlen=>arlen, m_axi_arsize=>open, m_axi_arburst=>open,
         m_axi_arvalid=>arvalid, m_axi_arready=>arready,
@@ -58,10 +59,10 @@ begin
         begin
             wait until rising_edge(clk); wait for 1 ns;
         end procedure;
-        procedure issue_load(base, id : natural) is
+        procedure issue_load(base, id : natural; load_op : mem_op_t := MEM_LW) is
         begin
             rob <= std_logic_vector(to_unsigned(id, ROB_INDEX_BITS));
-            addr <= std_logic_vector(to_unsigned(base,32)); op <= MEM_LW; st <= '0';
+            addr <= std_logic_vector(to_unsigned(base,32)); op <= load_op; st <= '0';
             al <= '1'; tick; al <= '0'; agu <= '1'; tick; agu <= '0';
         end procedure;
         procedure serve_load(base, id : natural) is
@@ -144,8 +145,50 @@ begin
             assert arvalid='0' report "Resident read triggered another refill" severity failure;
             tick;
         end procedure;
+        procedure same_line_targets is
+            variable seen : boolean_vector(0 to 2) := (others=>false);
+            variable count : natural := 0;
+            variable idx : natural;
+        begin
+            arready <= '0'; tag <= "100011";
+            issue_load(16#820#,22);
+            for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
+            assert arvalid='1' and araddr=x"00000820" severity failure;
+            tag <= "100100"; issue_load(16#824#,23);
+            tag <= "100101"; issue_load(16#825#,24,MEM_LBU);
+            assert arvalid='1' and araddr=x"00000820" and cv='0'
+                report "Same-line load replaced stalled primary offer" severity failure;
+            arready <= '1'; tick;
+            for beat in 0 to 7 loop
+                rvalid <= '1'; rdata <= word_at(16#820#,beat);
+                if beat=7 then rlast <= '1'; end if;
+                assert rready='1' and cv='0' severity failure;
+                tick;
+            end loop;
+            rvalid <= '0'; rlast <= '0';
+            for n in 0 to 30 loop
+                if cv='1' then
+                    assert ce='0' and unsigned(ci)>=22 and unsigned(ci)<=24
+                        report "Unexpected same-line completion" severity failure;
+                    idx:=to_integer(unsigned(ci))-22;
+                    assert not seen(idx) report "Duplicate load target receipt" severity failure;
+                    seen(idx):=true; count:=count+1;
+                    assert unsigned(ct)=35+idx report "Merged load lost destination identity" severity failure;
+                    case idx is
+                        when 0 => assert cd=word_at(16#820#,0) severity failure;
+                        when 1 => assert cd=word_at(16#820#,1) severity failure;
+                        when others => assert cd=x"00000008" severity failure;
+                    end case;
+                end if;
+                assert arvalid='0' report "Same-line targets generated duplicate AXI fetch" severity failure;
+                tick;
+            end loop;
+            assert count=3 report "Expected three distinct same-line load receipts; got " & integer'image(count) severity failure;
+            report "One read burst completed three original load targets";
+        end procedure;
     begin
         tick; tick; rst_n <= '1'; tick;
+        same_line_targets;
         -- First write to a cold line: refill clean bytes, then commit exactly once.
         cold_store_issue(16#10C#,2,MEM_SW,x"DEADBEEF");
         serve_store(16#100#,2);
