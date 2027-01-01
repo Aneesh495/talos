@@ -24,6 +24,8 @@ architecture sim of tb_talos_writeback is
     signal arvalid, rready, awvalid, wvalid, wlast, bready : std_logic;
     signal rvalid, rlast, awready, wready, bvalid : std_logic := '0';
     signal wstrb : std_logic_vector(3 downto 0);
+    signal bresp : std_logic_vector(1 downto 0) := AXI4_RESP_OKAY;
+    signal wb_fault : std_logic;
     function word_at(base, beat : natural) return std_logic_vector is
     begin
         return std_logic_vector(to_unsigned(base + 16#10000# + beat * 17, 32));
@@ -47,7 +49,7 @@ begin
         m_axi_awburst=>awburst, m_axi_awvalid=>awvalid, m_axi_awready=>awready,
         m_axi_wdata=>wdata, m_axi_wstrb=>wstrb, m_axi_wlast=>wlast,
         m_axi_wvalid=>wvalid, m_axi_wready=>wready,
-        m_axi_bvalid=>bvalid, m_axi_bready=>bready
+        m_axi_bvalid=>bvalid, m_axi_bresp=>bresp, m_axi_bready=>bready, writeback_fault=>wb_fault
     );
     process
         procedure tick is
@@ -79,10 +81,10 @@ begin
                 report "Expected load response" severity failure;
             tick;
         end procedure;
-        procedure check_beat(beat : natural) is
+        procedure check_beat(beat : natural; base : natural := 16#100#) is
             variable expected : std_logic_vector(31 downto 0);
         begin
-            expected := word_at(16#100#,beat);
+            expected := word_at(base,beat);
             if beat=3 then expected := x"DEADBEEF"; end if;
             assert wvalid='1' and wdata=expected and wstrb="1111"
                 report "Writeback beat " & integer'image(beat) & " data or valid mismatch" severity failure;
@@ -118,11 +120,39 @@ begin
             if beat<7 then check_beat(beat+1); tick; end if;
         end loop;
         assert wvalid='0' and bready='1' report "Await response only after all eight beats" severity failure;
-        tick; tick;
+        flush <= '1'; tick; flush <= '0'; tick;
         assert wvalid='0' and awvalid='0' and bready='1' report "Duplicate write while waiting for B" severity failure;
         bvalid <= '1'; tick; bvalid <= '0'; tick;
         assert wvalid='0' and awvalid='0' and bready='0' report "Duplicate transaction after B" severity failure;
-        report "[PASS] eight dirty victim beats including committed word, independent AW/W stalls and B completion";
+        -- A second victim exercises AW-first ordering and a failing B.
+        rob <= "00111"; addr <= x"0000090C"; data <= x"DEADBEEF"; op <= MEM_SW; st <= '1';
+        ast <= '1'; tick; ast <= '0'; agu <= '1'; tick; agu <= '0';
+        assert cv='1' and ce='0' and ci="00111" report "Second warmed store did not complete" severity failure;
+        commit <= '1'; tick; commit <= '0'; tick;
+        cold_load(16#2900#,8);
+        for n in 0 to 20 loop
+            exit when awvalid='1' and wvalid='1'; tick;
+        end loop;
+        assert awvalid='1' and awaddr=x"00000900" report "Second victim address mismatch" severity failure;
+        awready <= '1'; tick; awready <= '0';
+        assert awvalid='0' and wvalid='1' report "AW-first handshake lost pending W" severity failure;
+        for beat in 0 to 7 loop
+            check_beat(beat,16#900#);
+            wready <= '1'; tick; wready <= '0';
+        end loop;
+        assert bready='1' severity failure;
+        bresp <= AXI4_RESP_SLVERR; bvalid <= '1'; tick; bvalid <= '0';
+        assert wb_fault='1' and bready='0' report "Write response error discarded victim ownership" severity failure;
+        -- Fail closed: no new refill offer, including across a redirect.
+        flush <= '1'; tick; flush <= '0'; tick;
+        rob <= "01001"; addr <= x"00003100"; op <= MEM_LW; st <= '0';
+        al <= '1'; tick; al <= '0'; agu <= '1'; tick; agu <= '0';
+        for n in 0 to 20 loop
+            assert arvalid='0' and awvalid='0' and wvalid='0' and wb_fault='1'
+                report "Faulted writeback released memory traffic" severity failure;
+            tick;
+        end loop;
+        report "[PASS] two eight-beat dirty victims with committed words, independent stalls, flush preservation and failed-response hold";
         stop;
     end process;
 end architecture;

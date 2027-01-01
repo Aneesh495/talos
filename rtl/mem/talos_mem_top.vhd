@@ -81,7 +81,9 @@ entity talos_mem_top is
         m_axi_wready        : in  std_logic;
 
         m_axi_bvalid        : in  std_logic;
-        m_axi_bready        : out std_logic
+        m_axi_bresp         : in  std_logic_vector(1 downto 0) := AXI4_RESP_OKAY;
+        m_axi_bready        : out std_logic;
+        writeback_fault     : out std_logic := '0'
     );
 end entity talos_mem_top;
 
@@ -148,12 +150,20 @@ architecture rtl of talos_mem_top is
 
     -- One stable local offer / accepted read. The MSHR selection may change
     -- as other misses enter the queue, so retain the selected address and ID.
-    type refill_state_t is (REF_IDLE, REF_OFFER, REF_DATA);
+    type refill_state_t is (REF_IDLE, REF_OFFER, REF_DATA, REF_PUBLISH, REF_INSTALL);
     signal refill_state       : refill_state_t := REF_IDLE;
     signal refill_addr        : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal refill_id          : std_logic_vector(1 downto 0);
     signal refill_discard     : std_logic;
     signal mshr_offer_ready   : std_logic;
+    signal cache_refill_ready : std_logic;
+    signal victim_ready       : std_logic;
+    type wb_state_t is (WB_IDLE, WB_SEND, WB_RESPONSE, WB_FAULT);
+    signal wb_state : wb_state_t := WB_IDLE;
+    signal wb_addr : std_logic_vector(ADDR_WIDTH-1 downto 0) := (others => '0');
+    signal wb_data : std_logic_vector(255 downto 0) := (others => '0');
+    signal wb_beat : integer range 0 to 7 := 0;
+    signal wb_aw_pending, wb_w_pending : std_logic := '0';
     -- AXI Read assembly buffer
     signal r_beat_cnt         : integer range 0 to 7 := 0;
     signal r_line_buf         : std_logic_vector(255 downto 0) := (others => '0');
@@ -255,7 +265,8 @@ begin
             evict_wr_val     => dcache_evict_val,
             evict_wr_addr    => dcache_evict_addr,
             evict_wr_data    => dcache_evict_data,
-            evict_wr_ready   => m_axi_awready
+            refill_wr_ready  => cache_refill_ready,
+            evict_wr_ready   => victim_ready
         );
 
     -- 3. Miss Status Holding Register (MSHR) Controller
@@ -326,7 +337,10 @@ begin
 
     -- Capture the MSHR offer locally before making it visible to the AXI
     -- arbiter. The selected ID remains bound to the burst through RLAST.
-    mshr_offer_ready <= '1' when refill_state = REF_IDLE and flush = '0' else '0';
+    -- A read owns the refill pipeline through cache installation. No new
+    -- read starts while a copied victim awaits its write response.
+    mshr_offer_ready <= '1' when refill_state = REF_IDLE and flush = '0' and
+        wb_state = WB_IDLE and dcache_evict_val = '0' and cache_refill_ready = '1' else '0';
     m_axi_araddr  <= refill_addr;
     m_axi_arlen   <= x"07";
     m_axi_arsize  <= "010";
@@ -381,7 +395,7 @@ begin
                                 mshr_refill_id   <= refill_id;
                                 mshr_refill_data <= line_next;
                             end if;
-                            refill_state <= REF_IDLE;
+                            refill_state <= REF_PUBLISH;
                         elsif r_beat_cnt < 7 then
                             r_beat_cnt <= r_beat_cnt + 1;
                         else
@@ -391,20 +405,82 @@ begin
                             refill_discard <= '1';
                         end if;
                     end if;
+                when REF_PUBLISH =>
+                    -- MSHR consumes the registered completed line on this edge.
+                    refill_state <= REF_INSTALL;
+                when REF_INSTALL =>
+                    -- Cache consumes the registered MSHR output on this edge.
+                    assert mshr_cache_wr_val = '0' or cache_refill_ready = '1'
+                        report "Refill reached an unavailable cache victim buffer" severity failure;
+                    refill_state <= REF_IDLE;
             end case;
         end if;
     end process;
 
-    -- AXI4 Write Channel Assignment for Cache Evictions
-    m_axi_awaddr  <= dcache_evict_addr;
+    -- Capture a complete victim independently of the external AW/W ready.
+    -- Neither redirect nor a delayed response may release this ownership.
+    victim_ready <= '1' when wb_state = WB_IDLE else '0';
+    m_axi_awaddr  <= wb_addr;
     m_axi_awlen   <= x"07";
     m_axi_awsize  <= "010";
     m_axi_awburst <= AXI4_BURST_INCR;
-    m_axi_awvalid <= dcache_evict_val;
-    m_axi_wdata   <= dcache_evict_data(31 downto 0);
+    m_axi_awvalid <= wb_aw_pending when wb_state = WB_SEND else '0';
+    m_axi_wdata   <= wb_data((wb_beat+1)*32-1 downto wb_beat*32);
     m_axi_wstrb   <= "1111";
-    m_axi_wlast   <= '1';
-    m_axi_wvalid  <= dcache_evict_val;
-    m_axi_bready  <= '1';
+    m_axi_wlast   <= '1' when wb_state = WB_SEND and wb_w_pending = '1' and wb_beat = 7 else '0';
+    m_axi_wvalid  <= wb_w_pending when wb_state = WB_SEND else '0';
+    m_axi_bready  <= '1' when wb_state = WB_RESPONSE else '0';
+    writeback_fault <= '1' when wb_state = WB_FAULT else '0';
+
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            wb_state <= WB_IDLE;
+            wb_addr <= (others => '0');
+            wb_data <= (others => '0');
+            wb_beat <= 0;
+            wb_aw_pending <= '0';
+            wb_w_pending <= '0';
+        elsif rising_edge(clk) then
+            case wb_state is
+                when WB_IDLE =>
+                    if dcache_evict_val = '1' then
+                        wb_addr <= dcache_evict_addr;
+                        wb_data <= dcache_evict_data;
+                        wb_beat <= 0;
+                        wb_aw_pending <= '1';
+                        wb_w_pending <= '1';
+                        wb_state <= WB_SEND;
+                    end if;
+                when WB_SEND =>
+                    if wb_aw_pending = '1' and m_axi_awready = '1' then
+                        wb_aw_pending <= '0';
+                    end if;
+                    if wb_w_pending = '1' and m_axi_wready = '1' then
+                        if wb_beat = 7 then
+                            wb_w_pending <= '0';
+                        else
+                            wb_beat <= wb_beat + 1;
+                        end if;
+                    end if;
+                    if (wb_aw_pending = '0' or m_axi_awready = '1') and
+                       (wb_w_pending = '0' or (wb_beat = 7 and m_axi_wready = '1')) then
+                        wb_state <= WB_RESPONSE;
+                    end if;
+                when WB_RESPONSE =>
+                    if m_axi_bvalid = '1' then
+                        if m_axi_bresp = AXI4_RESP_OKAY then
+                            wb_state <= WB_IDLE;
+                        else
+                            -- No architectural machine-check recovery yet:
+                            -- retain the victim and stop new refills until reset.
+                            wb_state <= WB_FAULT;
+                        end if;
+                    end if;
+                when WB_FAULT =>
+                    null;
+            end case;
+        end if;
+    end process;
 
 end architecture rtl;
