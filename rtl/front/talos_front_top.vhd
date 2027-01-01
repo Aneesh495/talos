@@ -123,7 +123,9 @@ begin
     fetch_accept <= icache_ready and icache_valid0 and not fetch_stall and not flush
                     and not branch_mispred_valid and not trap_redirect_valid;
     pc_stall <= not fetch_accept;
-    fetch_words <= 2 when icache_valid1 = '1' else 1;
+    -- A taken lane-zero prediction selects the target, not the adjacent
+    -- fall-through word. Only accepted instructions enter the fetch FIFO.
+    fetch_words <= 2 when icache_valid1 = '1' and pred_taken = '0' else 1;
 
     -- 1. PC Generation
     u_pc_gen : entity work.talos_pc_gen
@@ -226,7 +228,7 @@ begin
     buf_in_bundle(0).pred_target <= pred_target;
     buf_in_bundle(0).is_rvc      <= '0';
 
-    buf_in_bundle(1).valid       <= icache_valid1 and fetch_accept;
+    buf_in_bundle(1).valid       <= icache_valid1 and fetch_accept and not pred_taken;
     buf_in_bundle(1).pc          <= std_logic_vector(unsigned(fetch_pc) + 4);
     buf_in_bundle(1).instr       <= icache_data1;
     buf_in_bundle(1).pred_taken  <= '0';

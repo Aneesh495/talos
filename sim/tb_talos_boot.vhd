@@ -17,6 +17,7 @@ architecture sim of tb_talos_boot is
     signal rom_s : axil_s2m_t;
     signal boot_fetch, done : boolean := false;
     signal branch_seen : std_logic_vector(5 downto 0) := (others=>'0');
+    signal predicted_backedge : boolean := false;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
     -- Literal RV32I image, crossing the physical BRAM cache-line boundary.
@@ -66,6 +67,7 @@ begin
         for i in 0 to 1200 loop exit when done; tick; end loop;
         assert done and boot_fetch report "Boot did not retire the physical BRAM branch program" severity failure;
         assert branch_seen="111111" report "Missing physical BRAM branch resolution" severity failure;
+        assert predicted_backedge report "Backward BNE never exercised a taken front-end prediction" severity failure;
         for i in 0 to 5 loop tick; end loop;
         report "[PASS] tb_talos_boot physical BRAM branch targets and eighteen architectural writes retired";
         stop;
@@ -79,8 +81,20 @@ begin
         alias actual_target is << signal .tb_talos_boot.cpu.br_act_target : std_logic_vector(ADDR_WIDTH-1 downto 0) >>;
         alias taken is << signal .tb_talos_boot.cpu.br_act_taken : std_logic >>;
         alias link is << signal .tb_talos_boot.cpu.br_link_val : std_logic_vector(XLEN-1 downto 0) >>;
+        alias accepted is << signal .tb_talos_boot.cpu.u_front.fetch_accept : std_logic >>;
+        alias predicted is << signal .tb_talos_boot.cpu.u_front.pred_taken : std_logic >>;
+        alias fpc is << signal .tb_talos_boot.cpu.u_front.fetch_pc : std_logic_vector(ADDR_WIDTH-1 downto 0) >>;
+        alias bundle is << signal .tb_talos_boot.cpu.u_front.buf_in_bundle : fetch_bundle_t >>;
     begin
         if rising_edge(clk) and core_rst='1' then
+            if accepted='1' and predicted='1' then
+                assert bundle(0).valid='1' and bundle(1).valid='0'
+                    report "Taken lane-zero prediction enqueued its fall-through word" severity failure;
+                if fpc=x"80000050" then
+                    predicted_backedge<=true;
+                    report "Accepted predicted backedge without fall-through lane";
+                end if;
+            end if;
             if issue='1' and (pkt.is_branch='1' or pkt.is_jump='1') then
                 report "Boot branch issued at " & to_hstring(pkt.pc) & " source " & to_hstring(src) &
                     " target " & to_hstring(actual_target) & " taken " & std_logic'image(taken);
