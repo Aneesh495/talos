@@ -102,6 +102,8 @@ architecture rtl of talos_commit_top is
     signal rob_trap_epc   : std_logic_vector(ADDR_WIDTH-1 downto 0);
 
     signal csr_int_pend   : std_logic;
+    signal csr_ext_pend, csr_timer_pend, csr_sw_pend : std_logic;
+    signal trap_interrupt : std_logic;
     signal trap_vector    : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal mret_pc        : std_logic_vector(ADDR_WIDTH-1 downto 0);
 
@@ -178,14 +180,14 @@ begin
             rob_trap_cause  => rob_trap_cause,
             rob_trap_pc     => rob_trap_epc,
             csr_int_pending => csr_int_pend,
-            ext_int         => ext_int,
-            timer_int       => timer_int,
-            sw_int          => sw_int,
+            ext_int         => csr_ext_pend,
+            timer_int       => csr_timer_pend,
+            sw_int          => csr_sw_pend,
             trap_fire_val   => trap_fire_val,
             trap_fire_pc    => trap_fire_pc,
             trap_fire_cause => trap_fire_cau,
             trap_fire_tval  => trap_fire_tval,
-            is_interrupt    => open
+            is_interrupt    => trap_interrupt
         );
 
     -- 3. CSR Bank
@@ -203,6 +205,7 @@ begin
             trap_in_val  => trap_fire_val,
             trap_in_pc   => trap_fire_pc,
             trap_in_cau  => trap_fire_cau,
+            trap_in_interrupt => trap_interrupt,
             trap_in_tval => trap_fire_tval,
             mret_val     => mret_val,
             mret_pc      => mret_pc,
@@ -210,7 +213,10 @@ begin
             timer_int    => timer_int,
             sw_int       => sw_int,
             trap_vector  => trap_vector,
-            int_pending  => csr_int_pend
+            int_pending  => csr_int_pend,
+            ext_pending => csr_ext_pend,
+            timer_pending => csr_timer_pend,
+            sw_pending => csr_sw_pend
         );
 
     -- Redirect arbitration: MRET or Trap
