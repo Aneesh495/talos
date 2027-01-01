@@ -28,7 +28,7 @@ architecture sim of tb_talos_writeback is
     signal bresp, rresp : std_logic_vector(1 downto 0) := AXI4_RESP_OKAY;
     signal arready : std_logic := '1';
     signal cause : std_logic_vector(4 downto 0);
-    signal wb_fault : std_logic;
+    signal wb_fault, lsq_ready : std_logic;
     function word_at(base, beat : natural) return std_logic_vector is
     begin
         return std_logic_vector(to_unsigned(base + 16#10000# + beat * 17, 32));
@@ -38,7 +38,7 @@ begin
     dut : entity work.talos_mem_top port map (
         clk=>clk, rst_n=>rst_n, flush=>flush,
         alloc_load=>al, alloc_store=>ast, alloc_rob_idx=>rob, alloc_rd_phys=>tag, alloc_mem_op=>op,
-        lsq_ready=>open, alloc_sq_idx=>open,
+        lsq_ready=>lsq_ready, alloc_sq_idx=>open,
         agu_val=>agu, agu_is_store=>st, agu_addr=>addr, agu_data=>data,
         agu_rob_idx=>rob, agu_rd_phys=>tag, agu_mem_op=>op,
         commit_store=>commit, commit_rob_idx=>rob,
@@ -65,7 +65,7 @@ begin
             addr <= std_logic_vector(to_unsigned(base,32)); op <= load_op; st <= '0';
             al <= '1'; tick; al <= '0'; agu <= '1'; tick; agu <= '0';
         end procedure;
-        procedure serve_load(base, id : natural) is
+        procedure serve_load(base, id : natural; expected_tag : integer := -1) is
         begin
             for n in 0 to 30 loop
                 exit when arvalid = '1'; tick;
@@ -85,6 +85,10 @@ begin
             end loop;
             assert cv='1' and ce='0' and ci=std_logic_vector(to_unsigned(id,ROB_INDEX_BITS)) and cd=word_at(base,0)
                 report "Expected load response" severity failure;
+            if expected_tag >= 0 then
+                assert ct=std_logic_vector(to_unsigned(expected_tag,PHYS_REG_BITS))
+                    report "Load response destination mismatch" severity failure;
+            end if;
             tick;
         end procedure;
         procedure cold_load(base, id : natural) is
@@ -223,8 +227,32 @@ begin
             end loop;
             report "Load arriving in cache installation window joined exact response line";
         end procedure;
+        procedure full_load_window is
+        begin
+            arready <= '0';
+            for idx in 0 to LQ_ENTRIES-1 loop
+                assert lsq_ready='1' report "Load window closed before all allocated targets" severity failure;
+                tag <= std_logic_vector(to_unsigned(16+idx, PHYS_REG_BITS));
+                issue_load(16#4000#+idx*32,idx);
+            end loop;
+            tick;
+            assert lsq_ready='0' report "Full LQ did not signal backpressure" severity failure;
+            assert arvalid='1' and araddr=x"00004000"
+                report "Stalled first request lost under full window" severity failure;
+            arready <= '1';
+            for idx in 0 to LQ_ENTRIES-1 loop
+                serve_load(16#4000#+idx*32,idx,16+idx);
+            end loop;
+            assert lsq_ready='1' report "Load window did not reopen after receipts" severity failure;
+            for n in 1 to 15 loop
+                assert arvalid='0' and cv='0' report "Duplicate load after draining full window" severity failure;
+                tick;
+            end loop;
+            report "All allocated loads completed through a stalled, bounded memory window";
+        end procedure;
     begin
         tick; tick; rst_n <= '1'; tick;
+        full_load_window;
         cold_load(16#C00#,26);
         same_line_targets;
         late_join_target;
