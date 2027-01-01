@@ -121,6 +121,31 @@ begin
         -- Malformed early WLAST must report failure; no write to its beat.
         aw(x"80000300",10,1); beat(x"DEADBEEF",'1'); response(10,AXI4_RESP_SLVERR);
         ar(x"80000300",0,0); read_beat(x"00000000",0,'1');
+        -- Reject unsupported transfer semantics before enabling RAM.
+        m.awsize<="001"; aw(x"80000300",11,0); beat(x"FFFFFFFF",'1'); response(11,AXI4_RESP_SLVERR);
+        m.awsize<="010"; m.awburst<=AXI4_BURST_FIXED;
+        aw(x"80000300",11,0); beat(x"FFFFFFFF",'1'); response(11,AXI4_RESP_SLVERR);
+        m.awburst<=AXI4_BURST_INCR;
+        aw(x"80000300",11,0); beat(x"FFFFFFFF",'0'); response(11,AXI4_RESP_SLVERR);
+        aw(x"80000FFC",12,1); beat(x"FFFFFFFF",'0'); beat(x"FFFFFFFF",'1'); response(12,AXI4_RESP_SLVERR);
+        aw(x"80004300",12,0); beat(x"FFFFFFFF",'1'); response(12,AXI4_RESP_SLVERR);
+        ar(x"80000300",0,0); read_beat(x"00000000",0,'1');
+        ar(x"80000FFC",0,0); read_beat(x"00000000",0,'1');
+        ar(x"80001000",0,0); read_beat(x"00000000",0,'1');
+        m.arsize<="011"; ar(x"80000300",13,0); read_beat(x"00000000",13,'1',AXI4_RESP_SLVERR);
+        m.arsize<="010";
+        -- Simultaneous address offers must select only one owner.
+        m.arvalid<='1'; m.araddr<=x"80000300"; m.arid<=x"E"; m.arlen<=x"00";
+        m.awvalid<='1'; m.awaddr<=x"80000300"; m.awid<=x"D"; m.awlen<=x"00"; wait for 1 ns;
+        assert s.awready='1' and s.arready='0' report "Both address channels accepted" severity failure;
+        tick; m.awvalid<='0'; beat(x"ABCDEF12",'1');
+        assert s.arready='0' report "Read accepted during write response" severity failure;
+        -- Keep AR pending until B has transferred; response helper's last
+        -- idle edge would accept it, so explicitly handshake here.
+        assert s.bvalid='1' and s.bid=x"D" and s.bresp=AXI4_RESP_OKAY severity failure;
+        m.bready<='1'; tick; m.bready<='0';
+        assert s.arready='1' report "Read not released after B" severity failure;
+        tick; m.arvalid<='0'; read_beat(x"ABCDEF12",14,'1');
         report "[PASS] tb_talos_bram ordered burst words, address ownership, stalls, byte masks, ready-high and invalid bursts";
         stop;
     end process;
