@@ -29,6 +29,7 @@ architecture sim of tb_talos_writeback is
     signal arready : std_logic := '1';
     signal cause : std_logic_vector(4 downto 0);
     signal wb_fault, lsq_ready : std_logic;
+    signal fault_addr : std_logic_vector(ADDR_WIDTH-1 downto 0);
     function word_at(base, beat : natural) return std_logic_vector is
     begin
         return std_logic_vector(to_unsigned(base + 16#10000# + beat * 17, 32));
@@ -43,7 +44,7 @@ begin
         agu_rob_idx=>rob, agu_rd_phys=>tag, agu_mem_op=>op,
         commit_store=>commit, commit_rob_idx=>rob,
         mem_cdb_val=>cv, mem_cdb_tag=>ct, mem_cdb_rob_idx=>ci, mem_cdb_data=>cd,
-        mem_cdb_exc=>ce, mem_cdb_exc_cause=>cause, mem_order_violation=>open, violation_rob_idx=>open,
+        mem_cdb_exc=>ce, mem_cdb_exc_cause=>cause, mem_cdb_fault_addr=>fault_addr, mem_order_violation=>open, violation_rob_idx=>open,
         m_axi_araddr=>araddr, m_axi_arlen=>arlen, m_axi_arsize=>open, m_axi_arburst=>open,
         m_axi_arvalid=>arvalid, m_axi_arready=>arready,
         m_axi_rdata=>rdata, m_axi_rresp=>rresp, m_axi_rlast=>rlast,
@@ -279,6 +280,8 @@ begin
                     idx:=to_integer(unsigned(ci))-first_id;
                     assert not seen(idx) and unsigned(ct)=40+idx
                         report "Duplicate or misidentified load fault" severity failure;
+                    assert fault_addr=std_logic_vector(to_unsigned(base+idx*4,ADDR_WIDTH))
+                        report "Merged fault lost exact effective target address" severity failure;
                     seen(idx):=true; count:=count+1;
                 end if;
                 assert arvalid='0' report "Failed shared response retried without a new request" severity failure;

@@ -81,6 +81,8 @@ entity talos_rob is
         trap_pc             : out std_logic_vector(ADDR_WIDTH-1 downto 0);
         trap_cause          : out std_logic_vector(4 downto 0);
         trap_epc            : out std_logic_vector(ADDR_WIDTH-1 downto 0);
+        trap_tval           : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        mem_fault_addr      : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
         -- Branch Misprediction Redirect
         mispred_val         : out std_logic;
@@ -109,6 +111,7 @@ architecture rtl of talos_rob is
         target_pc    : std_logic_vector(ADDR_WIDTH-1 downto 0);
         exception    : std_logic;
         exc_cause    : std_logic_vector(4 downto 0);
+        exc_tval     : std_logic_vector(ADDR_WIDTH-1 downto 0);
     end record rob_entry_internal_t;
 
     type rob_array_t is array (0 to DEPTH-1) of rob_entry_internal_t;
@@ -126,7 +129,8 @@ architecture rtl of talos_rob is
         mispredicted => '0',
         target_pc    => (others => '0'),
         exception    => '0',
-        exc_cause    => (others => '0')
+        exc_cause    => (others => '0'),
+        exc_tval     => (others=>'0')
     ));
 
     signal head_ptr   : integer range 0 to DEPTH-1 := 0;
@@ -180,6 +184,7 @@ begin
             trap_pc           <= (others => '0');
             trap_cause        <= (others => '0');
             trap_epc          <= (others => '0');
+            trap_tval         <= (others=>'0');
             mispred_val       <= '0';
             mispred_pc        <= (others => '0');
             mispred_ckpt_id   <= (others => '0');
@@ -217,6 +222,14 @@ begin
                             next_rob(cdb_idx).complete  := '1';
                             next_rob(cdb_idx).exception := cdb_bus(c).exception;
                             next_rob(cdb_idx).exc_cause := cdb_bus(c).exc_cause;
+                            -- The dedicated memory CDB is channel 3. Its
+                            -- fault-address sideband is sampled on the same
+                            -- valid exception receipt and retained by ROB.
+                            if c=3 and cdb_bus(c).exception='1' then
+                                next_rob(cdb_idx).exc_tval := mem_fault_addr;
+                            else
+                                next_rob(cdb_idx).exc_tval := (others=>'0');
+                            end if;
                         end if;
                     end if;
                 end loop;
@@ -252,6 +265,7 @@ begin
                     next_rob(cur_tail).ckpt_id      := alloc_ckpt_id0;
                     next_rob(cur_tail).mispredicted := '0';
                     next_rob(cur_tail).exception    := '0';
+                    next_rob(cur_tail).exc_tval     := (others=>'0');
                     cur_tail := (cur_tail + 1) mod DEPTH;
                     cur_count := cur_count + 1;
                 end if;
@@ -276,6 +290,7 @@ begin
                     next_rob(cur_tail).ckpt_id      := alloc_ckpt_id1;
                     next_rob(cur_tail).mispredicted := '0';
                     next_rob(cur_tail).exception    := '0';
+                    next_rob(cur_tail).exc_tval     := (others=>'0');
                     cur_tail := (cur_tail + 1) mod DEPTH;
                     cur_count := cur_count + 1;
                 end if;
@@ -293,6 +308,7 @@ begin
                         trap_val   <= '1';
                         trap_cause <= next_rob(h0).exc_cause;
                         trap_epc   <= next_rob(h0).pc;
+                        trap_tval  <= next_rob(h0).exc_tval;
                         trap_pc    <= x"00001004"; -- Trap vector
                         -- Exception halts retirement and flushes pipeline
                     elsif next_rob(h0).mispredicted = '1' then

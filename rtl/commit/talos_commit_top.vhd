@@ -48,6 +48,7 @@ entity talos_commit_top is
 
         -- CDB Completion Snooping
         cdb_bus             : in  cdb_bus_t;
+        mem_fault_addr      : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
         -- Branch Unit Resolution
         branch_resolved     : in  std_logic;
@@ -101,6 +102,7 @@ architecture rtl of talos_commit_top is
     signal rob_trap_pc    : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal rob_trap_cause : std_logic_vector(4 downto 0);
     signal rob_trap_epc   : std_logic_vector(ADDR_WIDTH-1 downto 0);
+    signal rob_trap_tval  : std_logic_vector(ADDR_WIDTH-1 downto 0);
 
     signal csr_int_pend   : std_logic;
     signal csr_ext_pend, csr_timer_pend, csr_sw_pend : std_logic;
@@ -151,6 +153,7 @@ begin
             commit_idx0         => commit_idx0,
             commit_idx1         => commit_idx1,
             cdb_bus             => cdb_bus,
+            mem_fault_addr      => mem_fault_addr,
             branch_resolved     => branch_resolved,
             branch_rob_idx      => branch_rob_idx,
             branch_mispred      => branch_mispred,
@@ -173,6 +176,7 @@ begin
             trap_pc             => rob_trap_pc,
             trap_cause          => rob_trap_cause,
             trap_epc            => rob_trap_epc,
+            trap_tval           => rob_trap_tval,
             mispred_val         => branch_mispred_valid,
             mispred_pc          => branch_mispred_pc,
             mispred_ckpt_id     => branch_mispred_ckpt,
@@ -187,6 +191,7 @@ begin
             rob_trap_val    => rob_trap_val,
             rob_trap_cause  => rob_trap_cause,
             rob_trap_pc     => rob_trap_epc,
+            rob_trap_tval   => rob_trap_tval,
             csr_int_pending => irq_eligible,
             irq_resume_pc   => architectural_next_pc,
             ext_int         => csr_ext_pend,
