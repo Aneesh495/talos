@@ -63,6 +63,8 @@ architecture rtl of talos_csr is
     -- 64-bit Hardware Counters
     signal mcycle_reg   : unsigned(63 downto 0) := (others => '0');
     signal minstret_reg : unsigned(63 downto 0) := (others => '0');
+    -- CSR writes execute in isolation before their corresponding ROB retirement.
+    signal minstret_write_pending : std_logic := '0';
 
     signal rdata_comb   : std_logic_vector(31 downto 0);
 
@@ -131,11 +133,19 @@ begin
             mip_reg      <= (others => '0');
             mcycle_reg   <= (others => '0');
             minstret_reg <= (others => '0');
+            minstret_write_pending <= '0';
         elsif rising_edge(clk) then
             mcycle_reg <= mcycle_reg + 1;
             -- Only successful ROB retirement pulses contribute, including
             -- instructions with no architectural register destination.
-            if retire0 = '1' and retire1 = '1' then
+            if minstret_write_pending = '1' and retire0 = '1' then
+                -- The explicit counter write wins against the increment
+                -- attributable to that instruction, not a later instruction.
+                minstret_write_pending <= '0';
+                if retire1 = '1' then
+                    minstret_reg <= minstret_reg + 1;
+                end if;
+            elsif retire0 = '1' and retire1 = '1' then
                 minstret_reg <= minstret_reg + 2;
             elsif retire0 = '1' or retire1 = '1' then
                 minstret_reg <= minstret_reg + 1;
@@ -151,6 +161,7 @@ begin
                 mepc_reg       <= trap_in_pc;
                 mcause_reg     <= (31 downto 5 => '0') & trap_in_cau;
                 mtval_reg      <= trap_in_tval;
+                minstret_write_pending <= '0';
                 mstatus_reg(7) <= mstatus_reg(3); -- MPIE <= MIE
                 mstatus_reg(3) <= '0';            -- MIE <= 0
 
@@ -176,6 +187,18 @@ begin
                     when CSR_MEPC     => mepc_reg     <= new_val;
                     when CSR_MCAUSE   => mcause_reg   <= new_val;
                     when CSR_MTVAL    => mtval_reg    <= new_val;
+                    -- Whole-register assignments preserve the unwritten half
+                    -- and override the automatic increment on this edge.
+                    when CSR_MCYCLE =>
+                        mcycle_reg <= mcycle_reg(63 downto 32) & unsigned(new_val);
+                    when CSR_MCYCLEH =>
+                        mcycle_reg <= unsigned(new_val) & mcycle_reg(31 downto 0);
+                    when CSR_MINSTRET =>
+                        minstret_reg <= minstret_reg(63 downto 32) & unsigned(new_val);
+                        minstret_write_pending <= '1';
+                    when CSR_MINSTRETH =>
+                        minstret_reg <= unsigned(new_val) & minstret_reg(31 downto 0);
+                        minstret_write_pending <= '1';
                     when others => null;
                 end case;
             end if;
