@@ -16,6 +16,8 @@ entity talos_csr is
     port (
         clk         : in  std_logic;
         rst_n       : in  std_logic;
+        retire0     : in  std_logic := '0';
+        retire1     : in  std_logic := '0';
 
         -- Instruction Access from Execution / Commit
         csr_en      : in  std_logic;
@@ -131,6 +133,13 @@ begin
             minstret_reg <= (others => '0');
         elsif rising_edge(clk) then
             mcycle_reg <= mcycle_reg + 1;
+            -- Only successful ROB retirement pulses contribute, including
+            -- instructions with no architectural register destination.
+            if retire0 = '1' and retire1 = '1' then
+                minstret_reg <= minstret_reg + 2;
+            elsif retire0 = '1' or retire1 = '1' then
+                minstret_reg <= minstret_reg + 1;
+            end if;
 
             -- Update interrupt pending bits
             mip_reg(11) <= ext_int;
