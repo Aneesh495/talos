@@ -193,6 +193,8 @@ begin
         port map (
             clk          => clk,
             rst_n        => rst_n,
+            retire0      => commit_val0,
+            retire1      => commit_val1,
             csr_en       => csr_en,
             csr_addr     => csr_addr,
             csr_wdata    => csr_wdata,
