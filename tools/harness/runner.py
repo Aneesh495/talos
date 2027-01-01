@@ -29,6 +29,7 @@ UNIT_TESTS = [
     {"name": "tb_talos_irq_boot", "description": "Physical BRAM timer interrupt and committed store boundary", "vhd": "sim/tb_talos_irq_boot.vhd", "category": "unit"},
     {"name": "tb_talos_irq_branch", "description": "Physical BRAM external interrupt after taken-branch recovery", "vhd": "sim/tb_talos_irq_branch.vhd", "category": "unit"},
     {"name": "tb_talos_irq_csr", "description": "Physical BRAM software interrupt after serialized CSR write", "vhd": "sim/tb_talos_irq_csr.vhd", "category": "unit"},
+    {"name": "tb_talos_access_fault", "description": "Physical BRAM architectural load/store access fault and resumed retirement", "vhd": "sim/tb_talos_access_fault.vhd", "category": "unit"},
     {"name": "tb_talos_memory", "description": "Physical BRAM store, dirty eviction and dependent reload", "vhd": "sim/tb_talos_memory.vhd", "category": "unit"},
     {"name": "tb_talos_xbar", "description": "SoC address ownership, ROM read burst and decode errors", "vhd": "sim/tb_talos_xbar.vhd", "category": "unit"},
     {"name": "tb_talos_bram", "description": "SoC BRAM burst ownership and synchronous readback", "vhd": "sim/tb_talos_bram.vhd", "category": "unit"},
