@@ -88,6 +88,8 @@ architecture rtl of talos_core is
     signal system_ebreak      : std_logic;
     signal system_mret        : std_logic;
     signal alu0_exception     : std_logic;
+    signal branch_misaligned  : std_logic;
+    signal alu0_cdb_tag       : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal alu0_cause         : std_logic_vector(4 downto 0);
     signal csr_dispatch_ok    : std_logic;
     signal csr_write_en       : std_logic;
@@ -272,10 +274,19 @@ begin
     system_mret <= '1' when rs_alu_iss_pkt0.is_csr = '1' and
         rs_alu_iss_pkt0.illegal_op = '0' and rs_alu_iss_pkt0.imm(13 downto 12) = "00" and
         rs_alu_iss_pkt0.imm(11 downto 0) = x"302" else '0';
-    alu0_exception <= rs_alu_iss_pkt0.illegal_op or csr_access_illegal or system_ecall or system_ebreak;
+    -- This implementation has IALIGN=32. JALR's branch unit has
+    -- already cleared bit zero; bit one still faults on a taken target.
+    branch_misaligned <= '1' when rs_alu_iss_val0 = '1' and
+        (rs_alu_iss_pkt0.is_branch = '1' or rs_alu_iss_pkt0.is_jump = '1') and
+        br_act_taken = '1' and br_act_target(1 downto 0) /= "00" else '0';
+    alu0_exception <= rs_alu_iss_pkt0.illegal_op or csr_access_illegal or
+        system_ecall or system_ebreak or branch_misaligned;
+    -- An exceptional jump is a ROB receipt, not a link-register write.
+    alu0_cdb_tag <= (others=>'0') when branch_misaligned = '1' else rs_alu_iss_pkt0.rd_phys;
     alu0_cause <= CAUSE_ILLEGAL_INSTR when rs_alu_iss_pkt0.illegal_op = '1' or csr_access_illegal = '1' else
                   CAUSE_ECALL_M_MODE when system_ecall = '1' else
                   CAUSE_BREAKPOINT when system_ebreak = '1' else
+                  CAUSE_INSTR_ADDR_MISALIGN when branch_misaligned = '1' else
                   CAUSE_ILLEGAL_INSTR;
 
     -- MRET is isolated like a CSR but redirects only from the matching
@@ -324,9 +335,9 @@ begin
                     rs_md_iss_pkt.md_op = MD_DIVU or rs_md_iss_pkt.md_op = MD_REM or
                     rs_md_iss_pkt.md_op = MD_REMU else '0';
 
-    br_resolved       <= rs_alu_iss_val0 and (rs_alu_iss_pkt0.is_branch or rs_alu_iss_pkt0.is_jump);
+    br_resolved       <= rs_alu_iss_val0 and (rs_alu_iss_pkt0.is_branch or rs_alu_iss_pkt0.is_jump) and not branch_misaligned;
     br_rob_idx        <= rs_alu_iss_pkt0.rob_idx;
-    br_mispred_strobe <= br_mispred_det;
+    br_mispred_strobe <= br_mispred_det and not branch_misaligned;
     br_target_pc      <= br_recov_pc;
 
     -- 1. Front-End Subsystem
@@ -635,7 +646,7 @@ begin
     u_cdb : entity work.talos_cdb_arbiter
         port map (
             alu0_val       => rs_alu_iss_val0,
-            alu0_tag       => rs_alu_iss_pkt0.rd_phys,
+            alu0_tag       => alu0_cdb_tag,
             alu0_rob_idx   => rs_alu_iss_pkt0.rob_idx,
             alu0_res       => alu0_final_res,
             alu0_exc       => alu0_exception,
@@ -787,6 +798,7 @@ begin
             alloc_idx1_out       => rob_alloc_idx1,
             cdb_bus              => cdb_bus,
             mem_fault_addr       => mem_cdb_fault_addr,
+            instr_fault_addr     => br_act_target,
             branch_resolved      => br_resolved,
             branch_rob_idx       => br_rob_idx,
             branch_mispred       => br_mispred_strobe,

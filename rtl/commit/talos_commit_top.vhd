@@ -49,6 +49,7 @@ entity talos_commit_top is
         -- CDB Completion Snooping
         cdb_bus             : in  cdb_bus_t;
         mem_fault_addr      : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        instr_fault_addr    : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
         -- Branch Unit Resolution
         branch_resolved     : in  std_logic;
@@ -154,6 +155,7 @@ begin
             commit_idx1         => commit_idx1,
             cdb_bus             => cdb_bus,
             mem_fault_addr      => mem_fault_addr,
+            instr_fault_addr    => instr_fault_addr,
             branch_resolved     => branch_resolved,
             branch_rob_idx      => branch_rob_idx,
             branch_mispred      => branch_mispred,
