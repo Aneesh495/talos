@@ -24,7 +24,9 @@ architecture sim of tb_talos_writeback is
     signal arvalid, rready, awvalid, wvalid, wlast, bready : std_logic;
     signal rvalid, rlast, awready, wready, bvalid : std_logic := '0';
     signal wstrb : std_logic_vector(3 downto 0);
-    signal bresp : std_logic_vector(1 downto 0) := AXI4_RESP_OKAY;
+    signal bresp, rresp : std_logic_vector(1 downto 0) := AXI4_RESP_OKAY;
+    signal arready : std_logic := '1';
+    signal cause : std_logic_vector(4 downto 0);
     signal wb_fault : std_logic;
     function word_at(base, beat : natural) return std_logic_vector is
     begin
@@ -40,10 +42,10 @@ begin
         agu_rob_idx=>rob, agu_rd_phys=>tag, agu_mem_op=>op,
         commit_store=>commit, commit_rob_idx=>rob,
         mem_cdb_val=>cv, mem_cdb_tag=>open, mem_cdb_rob_idx=>ci, mem_cdb_data=>cd,
-        mem_cdb_exc=>ce, mem_cdb_exc_cause=>open, mem_order_violation=>open, violation_rob_idx=>open,
+        mem_cdb_exc=>ce, mem_cdb_exc_cause=>cause, mem_order_violation=>open, violation_rob_idx=>open,
         m_axi_araddr=>araddr, m_axi_arlen=>arlen, m_axi_arsize=>open, m_axi_arburst=>open,
-        m_axi_arvalid=>arvalid, m_axi_arready=>'1',
-        m_axi_rdata=>rdata, m_axi_rresp=>AXI4_RESP_OKAY, m_axi_rlast=>rlast,
+        m_axi_arvalid=>arvalid, m_axi_arready=>arready,
+        m_axi_rdata=>rdata, m_axi_rresp=>rresp, m_axi_rlast=>rlast,
         m_axi_rvalid=>rvalid, m_axi_rready=>rready,
         m_axi_awaddr=>awaddr, m_axi_awlen=>awlen, m_axi_awsize=>awsize,
         m_axi_awburst=>awburst, m_axi_awvalid=>awvalid, m_axi_awready=>awready,
@@ -98,14 +100,73 @@ begin
             assert (wlast='1') = (beat=7)
                 report "WLAST must mark only the eighth accepted beat" severity failure;
         end procedure;
+        procedure cold_store_issue(target, id : natural; store_op : mem_op_t; value : std_logic_vector(31 downto 0)) is
+        begin
+            rob <= std_logic_vector(to_unsigned(id,ROB_INDEX_BITS));
+            addr <= std_logic_vector(to_unsigned(target,32)); data <= value; op <= store_op; st <= '1';
+            ast <= '1'; tick; ast <= '0'; agu <= '1'; tick; agu <= '0';
+            assert cv='0' report "Cold store completed before cache allocation" severity failure;
+        end procedure;
+        procedure serve_store(base, id : natural; fail_read : boolean := false) is
+        begin
+            arready <= '0';
+            for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
+            assert arvalid='1' and araddr=std_logic_vector(to_unsigned(base,32)) and arlen=x"07"
+                report "Cold store did not request its aligned line" severity failure;
+            tick;
+            assert arvalid='1' and araddr=std_logic_vector(to_unsigned(base,32)) and cv='0'
+                report "Stalled cold-store address or premature completion" severity failure;
+            arready <= '1'; tick;
+            for beat in 0 to 7 loop
+                rvalid <= '0'; tick;
+                assert cv='0' and rready='1' report "Cold store retired before final refill beat" severity failure;
+                rvalid <= '1'; rdata <= word_at(base,beat);
+                if fail_read and beat=2 then rresp <= AXI4_RESP_SLVERR; else rresp <= AXI4_RESP_OKAY; end if;
+                if beat=7 then rlast <= '1'; end if;
+                tick;
+            end loop;
+            rvalid <= '0'; rlast <= '0'; rresp <= AXI4_RESP_OKAY;
+            for n in 0 to 30 loop exit when cv='1'; tick; end loop;
+            assert cv='1' and ci=std_logic_vector(to_unsigned(id,ROB_INDEX_BITS))
+                report "Cold store lost its retirement identity" severity failure;
+            if fail_read then
+                assert ce='1' and cause="00111" report "Refill fault must be a store access fault" severity failure;
+            else
+                assert ce='0' report "Successful fill must complete original store" severity failure;
+            end if;
+        end procedure;
+        procedure check_resident(target, id : natural; expected : std_logic_vector(31 downto 0)) is
+        begin
+            issue_load(target,id);
+            for n in 0 to 8 loop exit when cv='1'; tick; end loop;
+            assert cv='1' and ce='0' and ci=std_logic_vector(to_unsigned(id,ROB_INDEX_BITS)) and cd=expected
+                report "Resident readback wrong at " & integer'image(target) & ": " & to_hstring(cd) severity failure;
+            assert arvalid='0' report "Resident read triggered another refill" severity failure;
+            tick;
+        end procedure;
     begin
         tick; tick; rst_n <= '1'; tick;
-        cold_load(16#100#,1);
-        -- Retire a store to word three. The other seven values must survive.
-        rob <= "00010"; addr <= x"0000010C"; data <= x"DEADBEEF"; op <= MEM_SW; st <= '1';
-        ast <= '1'; tick; ast <= '0'; agu <= '1'; tick; agu <= '0';
-        assert cv='1' and ce='0' and ci="00010" report "Warmed store did not complete" severity failure;
+        -- First write to a cold line: refill clean bytes, then commit exactly once.
+        cold_store_issue(16#10C#,2,MEM_SW,x"DEADBEEF");
+        serve_store(16#100#,2);
         commit <= '1'; tick; commit <= '0'; tick;
+        check_resident(16#10C#,11,x"DEADBEEF");
+        check_resident(16#110#,12,word_at(16#100#,4));
+        -- Byte and upper-halfword allocation preserve the other bytes.
+        cold_store_issue(16#341#,13,MEM_SB,x"000000AB");
+        serve_store(16#340#,13);
+        commit <= '1'; tick; commit <= '0'; tick;
+        check_resident(16#340#,14,x"0001AB40");
+        cold_store_issue(16#462#,15,MEM_SH,x"0000CDEF");
+        serve_store(16#460#,15);
+        commit <= '1'; tick; commit <= '0'; tick;
+        check_resident(16#460#,16,x"CDEF0460");
+        -- An earlier failing R beat followed by OKAY RLAST must fault,
+        -- not fill or authorize the store.
+        cold_store_issue(16#580#,17,MEM_SW,x"87654321");
+        serve_store(16#580#,17,true);
+        tick; flush <= '1'; tick; flush <= '0'; tick;
+        cold_load(16#580#,18);
         cold_load(16#900#,3); cold_load(16#1100#,4); cold_load(16#1900#,5);
         cold_load(16#2100#,6);
         for n in 0 to 20 loop

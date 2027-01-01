@@ -95,6 +95,23 @@ architecture rtl of talos_mem_top is
     signal store_fault_val : std_logic := '0';
     signal store_fault_idx : std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
     signal store_fault_cause : std_logic_vector(4 downto 0) := (others => '0');
+    -- A serialized architectural store can fetch clean backing bytes before
+    -- completing, but its data enters the cache only on the ROB commit pulse.
+    type cold_store_state_t is (COLD_IDLE, COLD_WAIT, COLD_REFILL, COLD_READY, COLD_COMMIT);
+    signal cold_state : cold_store_state_t := COLD_IDLE;
+    signal cold_addr, cold_data : std_logic_vector(31 downto 0) := (others => '0');
+    signal cold_rob : std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
+    signal cold_op : mem_op_t := MEM_NONE;
+    signal cold_offer, cold_fill_done, cold_fill_failed, cold_replay : std_logic := '0';
+    signal refill_can_offer, refill_is_store : std_logic := '0';
+    signal cache_install_val : std_logic;
+    signal cache_install_addr : std_logic_vector(ADDR_WIDTH-1 downto 0);
+    signal cache_install_data : std_logic_vector(255 downto 0);
+    signal probe_addr, lsq_agu_addr, lsq_agu_data : std_logic_vector(31 downto 0);
+    signal lsq_agu_valid, lsq_agu_store : std_logic;
+    signal lsq_agu_rob : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
+    signal lsq_agu_tag : std_logic_vector(PHYS_REG_BITS-1 downto 0);
+    signal lsq_agu_op : mem_op_t;
 
     -- LSQ to D-Cache signals
     signal lsq_dcache_req_val : std_logic;
@@ -174,20 +191,65 @@ begin
         (agu_mem_op = MEM_SH and agu_addr(0) = '0') or
         (agu_mem_op = MEM_SW and agu_addr(1 downto 0) = "00") else '0';
     store_supported <= store_probe_hit and store_aligned;
+    probe_addr <= cold_addr when cold_state = COLD_READY else agu_addr;
+    cold_replay <= '1' when cold_state = COLD_READY and store_probe_hit = '1' and flush = '0' else '0';
+    lsq_agu_valid <= cold_replay or (agu_val and (not agu_is_store or
+        (store_supported and bool_to_sl(cold_state = COLD_IDLE))));
+    lsq_agu_store <= '1' when cold_replay = '1' else agu_is_store;
+    lsq_agu_addr <= cold_addr when cold_replay = '1' else agu_addr;
+    lsq_agu_data <= cold_data when cold_replay = '1' else agu_data;
+    lsq_agu_rob <= cold_rob when cold_replay = '1' else agu_rob_idx;
+    lsq_agu_tag <= (others => '0') when cold_replay = '1' else agu_rd_phys;
+    lsq_agu_op <= cold_op when cold_replay = '1' else agu_mem_op;
+
     process(clk, rst_n)
     begin
         if rst_n = '0' then
             store_fault_val <= '0';
+            cold_state <= COLD_IDLE;
+            cold_addr <= (others => '0');
+            cold_data <= (others => '0');
+            cold_rob <= (others => '0');
+            cold_op <= MEM_NONE;
         elsif rising_edge(clk) then
             store_fault_val <= '0';
-            if flush = '0' and agu_val = '1' and agu_is_store = '1' and store_supported = '0' then
-                store_fault_val <= '1';
-                store_fault_idx <= agu_rob_idx;
-                if store_aligned = '0' then
-                    store_fault_cause <= "00110"; -- store address misaligned
-                else
-                    store_fault_cause <= "00111"; -- write allocation is unsupported
+            if flush = '1' then
+                cold_state <= COLD_IDLE;
+            else
+                if agu_val = '1' and agu_is_store = '1' and store_aligned = '0' then
+                    store_fault_val <= '1';
+                    store_fault_idx <= agu_rob_idx;
+                    store_fault_cause <= "00110";
                 end if;
+                case cold_state is
+                    when COLD_IDLE =>
+                        if agu_val = '1' and agu_is_store = '1' and store_aligned = '1' and store_probe_hit = '0' then
+                            cold_addr <= agu_addr;
+                            cold_data <= agu_data;
+                            cold_rob <= agu_rob_idx;
+                            cold_op <= agu_mem_op;
+                            cold_state <= COLD_WAIT;
+                        end if;
+                    when COLD_WAIT =>
+                        if cold_offer = '1' then cold_state <= COLD_REFILL; end if;
+                    when COLD_REFILL =>
+                        if cold_fill_failed = '1' then
+                            store_fault_val <= '1';
+                            store_fault_idx <= cold_rob;
+                            store_fault_cause <= "00111";
+                            cold_state <= COLD_IDLE;
+                        elsif cold_fill_done = '1' then
+                            cold_state <= COLD_READY;
+                        end if;
+                    when COLD_READY =>
+                        if cold_replay = '1' then cold_state <= COLD_COMMIT; end if;
+                    when COLD_COMMIT =>
+                        if commit_store = '1' and commit_rob_idx = cold_rob then
+                            -- No replacement read may install until the LSQ
+                            -- has emitted the committed store to this line.
+                            cold_state <= COLD_IDLE;
+                        end if;
+                end case;
             end if;
         end if;
     end process;
@@ -205,13 +267,13 @@ begin
             alloc_mem_op        => alloc_mem_op,
             lsq_ready           => lsq_ready,
             alloc_sq_idx        => alloc_sq_idx,
-            agu_val             => agu_val and (not agu_is_store or store_supported),
-            agu_is_store        => agu_is_store,
-            agu_addr            => agu_addr,
-            agu_data            => agu_data,
-            agu_rob_idx         => agu_rob_idx,
-            agu_rd_phys         => agu_rd_phys,
-            agu_mem_op          => agu_mem_op,
+            agu_val             => lsq_agu_valid,
+            agu_is_store        => lsq_agu_store,
+            agu_addr            => lsq_agu_addr,
+            agu_data            => lsq_agu_data,
+            agu_rob_idx         => lsq_agu_rob,
+            agu_rd_phys         => lsq_agu_tag,
+            agu_mem_op          => lsq_agu_op,
             dcache_req_val      => lsq_dcache_req_val,
             dcache_req_addr     => lsq_dcache_req_adr,
             dcache_req_rob_idx  => lsq_dcache_req_rob,
@@ -257,11 +319,11 @@ begin
             store_commit_adr => lsq_commit_wr_adr,
             store_commit_dat => lsq_commit_wr_dat,
             store_commit_msk => lsq_commit_wr_msk,
-            store_probe_adr  => agu_addr,
+            store_probe_adr  => probe_addr,
             store_probe_hit  => store_probe_hit,
-            refill_wr_val    => mshr_cache_wr_val,
-            refill_wr_addr   => mshr_cache_wr_addr,
-            refill_wr_data   => mshr_cache_wr_data,
+            refill_wr_val    => cache_install_val,
+            refill_wr_addr   => cache_install_addr,
+            refill_wr_data   => cache_install_data,
             evict_wr_val     => dcache_evict_val,
             evict_wr_addr    => dcache_evict_addr,
             evict_wr_data    => dcache_evict_data,
@@ -339,8 +401,15 @@ begin
     -- arbiter. The selected ID remains bound to the burst through RLAST.
     -- A read owns the refill pipeline through cache installation. No new
     -- read starts while a copied victim awaits its write response.
-    mshr_offer_ready <= '1' when refill_state = REF_IDLE and flush = '0' and
+    refill_can_offer <= '1' when refill_state = REF_IDLE and flush = '0' and
         wb_state = WB_IDLE and dcache_evict_val = '0' and cache_refill_ready = '1' else '0';
+    cold_offer <= '1' when refill_can_offer = '1' and cold_state = COLD_WAIT and
+        mshr_axi_req_val = '0' else '0';
+    mshr_offer_ready <= '1' when refill_can_offer = '1' and
+        (cold_state = COLD_IDLE or (cold_state = COLD_WAIT and cold_offer = '0')) else '0';
+    cache_install_val <= cold_fill_done or mshr_cache_wr_val;
+    cache_install_addr <= refill_addr when cold_fill_done = '1' else mshr_cache_wr_addr;
+    cache_install_data <= mshr_refill_data when cold_fill_done = '1' else mshr_cache_wr_data;
     m_axi_araddr  <= refill_addr;
     m_axi_arlen   <= x"07";
     m_axi_arsize  <= "010";
@@ -356,6 +425,9 @@ begin
             refill_addr      <= (others => '0');
             refill_id        <= (others => '0');
             refill_discard   <= '0';
+            refill_is_store  <= '0';
+            cold_fill_done   <= '0';
+            cold_fill_failed <= '0';
             r_beat_cnt       <= 0;
             r_line_buf       <= (others => '0');
             mshr_refill_done <= '0';
@@ -363,6 +435,8 @@ begin
             mshr_refill_data <= (others => '0');
         elsif rising_edge(clk) then
             mshr_refill_done <= '0';
+            cold_fill_done <= '0';
+            cold_fill_failed <= '0';
             -- A pending external offer cannot be withdrawn after the arbiter
             -- has sampled it. Drain an invalidated burst without publishing it
             -- into an MSHR slot that may have been allocated after the flush.
@@ -371,7 +445,15 @@ begin
             end if;
             case refill_state is
                 when REF_IDLE =>
-                    if mshr_axi_req_val = '1' and mshr_offer_ready = '1' then
+                    if cold_offer = '1' then
+                        refill_addr <= cold_addr(ADDR_WIDTH-1 downto 5) & "00000";
+                        refill_is_store <= '1';
+                        refill_discard <= '0';
+                        r_beat_cnt <= 0;
+                        r_line_buf <= (others => '0');
+                        refill_state <= REF_OFFER;
+                    elsif mshr_axi_req_val = '1' and mshr_offer_ready = '1' then
+                        refill_is_store <= '0';
                         refill_addr <= mshr_axi_req_addr;
                         refill_id <= mshr_axi_req_id;
                         refill_discard <= '0';
@@ -391,9 +473,15 @@ begin
                         if m_axi_rlast = '1' then
                             if r_beat_cnt = 7 and refill_discard = '0' and
                                flush = '0' and m_axi_rresp = AXI4_RESP_OKAY then
-                                mshr_refill_done <= '1';
-                                mshr_refill_id   <= refill_id;
                                 mshr_refill_data <= line_next;
+                                if refill_is_store = '1' then
+                                    cold_fill_done <= '1';
+                                else
+                                    mshr_refill_done <= '1';
+                                    mshr_refill_id <= refill_id;
+                                end if;
+                            elsif refill_is_store = '1' and flush = '0' and cold_state = COLD_REFILL then
+                                cold_fill_failed <= '1';
                             end if;
                             refill_state <= REF_PUBLISH;
                         elsif r_beat_cnt < 7 then
@@ -410,7 +498,7 @@ begin
                     refill_state <= REF_INSTALL;
                 when REF_INSTALL =>
                     -- Cache consumes the registered MSHR output on this edge.
-                    assert mshr_cache_wr_val = '0' or cache_refill_ready = '1'
+                    assert cache_install_val = '0' or cache_refill_ready = '1'
                         report "Refill reached an unavailable cache victim buffer" severity failure;
                     refill_state <= REF_IDLE;
             end case;

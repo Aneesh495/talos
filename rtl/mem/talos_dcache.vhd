@@ -140,7 +140,7 @@ begin
         hit_data  <= d;
     end process;
 
-    -- A store must target a resident line until write allocation exists.
+    -- A store reaches the retirement write port only after its line is resident.
     process(all)
         variable idx : integer range 0 to SETS-1;
         variable tag : std_logic_vector(TAG_BITS-1 downto 0);
