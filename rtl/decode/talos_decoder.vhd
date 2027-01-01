@@ -246,6 +246,12 @@ begin
                     pkt.fu_type  := FU_CSR;
                     pkt.is_csr   := '1';
                     pkt.has_dest := bool_to_sl(rd /= "00000");
+                    -- CSR execution metadata is not a sign-extended ALU immediate.
+                    -- [11:0] address, [13:12] RMW op, [18:14] encoded source.
+                    pkt.imm(11 downto 0) := instr(31 downto 20);
+                    pkt.imm(13 downto 12) := funct3(1 downto 0);
+                    pkt.imm(18 downto 14) := rs1;
+                    pkt.rs2_arch := (others => '0');
 
                     case funct3 is
                         when FUNCT3_PRIV =>
@@ -255,7 +261,7 @@ begin
                             pkt.use_imm := '0';
                         when FUNCT3_CSRRWI | FUNCT3_CSRRSI | FUNCT3_CSRRCI =>
                             pkt.use_imm := '1';
-                            pkt.imm     := imm_z;
+                            pkt.rs1_arch := (others => '0');
                         when others =>
                             pkt.illegal_op := '1';
                     end case;

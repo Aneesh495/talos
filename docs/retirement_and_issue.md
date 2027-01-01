@@ -62,3 +62,11 @@ This is evidence for one same-set dirty eviction and byte-lane store
 sequence through the integrated SoC. It does not prove all replacement
 histories, concurrent same-line miss coalescing, cache coherence, reset
 persistence, full memory ordering, or FPGA timing.
+
+### Serialized machine-scratch CSR access
+
+The decoder carries the 12-bit CSR address, 2-bit read/modify/write selector and original five-bit source encoding in its existing immediate field for SYSTEM CSR operations. The source is an architectural register for register forms and a zero-extended five-bit literal for immediate forms. Unused register operands map to x0. The decode stage consumes a CSR in its own bundle, including when originally fetched in the second lane.
+
+At dispatch, a CSR waits until the reorder buffer is empty and any previously committed store has left the serialized store path. No younger instruction dispatches until the isolated CSR retires. The old combinational bank value is broadcast to its physical destination; the bank updates at the same issue edge only for CSRRW or CSRRS/CSRRC with a nonzero encoded source. A zero destination does not suppress CSRRW. A read-only source encoding suppresses the write, not the read. Redirects suppress the update strobe. This intentionally conservative ordering is not a claim of complete privileged-ISA, interrupt, ECALL or MRET execution.
+
+The physical BRAM boot regression exercises the register and immediate forms against mscratch (0x340), checks old values at real architectural retirement, counts the four actual write strobes, checks dispatch isolation, and branches over a wrong-path write. The existing branch, integer, memory and writeback regressions remain independent.

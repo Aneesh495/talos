@@ -81,6 +81,10 @@ architecture rtl of talos_core is
     signal lsq_ready          : std_logic;
     signal lsq_capacity       : std_logic;
     signal rob_empty          : std_logic;
+    signal csr_pending        : std_logic := '0';
+    signal csr_dispatch_ok    : std_logic;
+    signal csr_write_en       : std_logic;
+    signal csr_write_data     : std_logic_vector(XLEN-1 downto 0);
     signal store_pending      : std_logic := '0';
     signal store_release      : std_logic := '0';
     signal retired_store      : std_logic;
@@ -227,8 +231,39 @@ architecture rtl of talos_core is
 
 begin
 
-    -- Select link register value for jumps, or ALU result for standard instructions
-    alu0_final_res <= br_link_val when rs_alu_iss_pkt0.is_jump = '1' else alu0_res;
+    -- CSR instructions return the pre-update bank value on the same CDB
+    -- path as the integer destination, including dependencies on it.
+    alu0_final_res <= csr_rdata when rs_alu_iss_pkt0.is_csr = '1' else
+                      br_link_val when rs_alu_iss_pkt0.is_jump = '1' else alu0_res;
+    csr_write_data <= std_logic_vector(resize(unsigned(rs_alu_iss_pkt0.imm(18 downto 14)), XLEN))
+                      when rs_alu_iss_pkt0.use_imm = '1' else prf_rdata0;
+    csr_write_en <= '1' when rs_alu_iss_val0 = '1' and rs_alu_iss_pkt0.is_csr = '1' and
+                    rs_alu_iss_pkt0.illegal_op = '0' and csr_pending = '1' and
+                    trap_redir_val = '0' and br_mispred_val = '0' and mem_order_viol = '0' and
+                    (rs_alu_iss_pkt0.imm(13 downto 12) = "01" or
+                     (rs_alu_iss_pkt0.imm(13 downto 12) /= "00" and
+                      rs_alu_iss_pkt0.imm(18 downto 14) /= "00000")) else '0';
+
+    -- Isolate CSR operations from speculative instructions. The decode stage
+    -- emits a CSR alone; dispatch drains all older ROB entries and blocks
+    -- younger dispatch until the CSR retires. Only its isolated issue can
+    -- update the bank. This is deliberately conservative serialization.
+    csr_dispatch_ok <= '1' when csr_pending = '0' and
+        (rename_bundle(0).is_csr = '0' or (rob_empty = '1' and store_pending = '0')) else '0';
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            csr_pending <= '0';
+        elsif rising_edge(clk) then
+            if trap_redir_val = '1' or br_mispred_val = '1' or mem_order_viol = '1' then
+                csr_pending <= '0';
+            elsif csr_pending = '1' and commit_val0 = '1' then
+                csr_pending <= '0';
+            elsif rob_alloc_val0 = '1' and rename_bundle(0).is_csr = '1' then
+                csr_pending <= '1';
+            end if;
+        end if;
+    end process;
     alu0_src2      <= rs_alu_iss_pkt0.imm when rs_alu_iss_pkt0.use_imm = '1' else prf_rdata1;
     alu1_src2      <= rs_alu_iss_pkt1.imm when rs_alu_iss_pkt1.use_imm = '1' else prf_rdata3;
 
@@ -331,8 +366,8 @@ begin
             flush            => br_mispred_val or trap_redir_val or mem_order_viol,
             rename_bundle    => rename_bundle,
             stall_rename     => stall_rename,
-            rob_has_space2   => rob_has_space2,
-            rob_has_space1   => rob_has_space1,
+            rob_has_space2   => rob_has_space2 and csr_dispatch_ok,
+            rob_has_space1   => rob_has_space1 and csr_dispatch_ok,
             rob_alloc_idx0   => rob_alloc_idx0,
             rob_alloc_idx1   => rob_alloc_idx1,
             rs_alu_ready     => rs_alu_ready,
@@ -718,9 +753,9 @@ begin
             commit_is_store1     => commit_is_store1,
             commit_is_branch1    => commit_is_branch1,
             commit_ckpt_id1      => commit_ckpt_id1,
-            csr_en               => rs_alu_iss_val0 and rs_alu_iss_pkt0.is_csr,
+            csr_en               => csr_write_en,
             csr_addr             => rs_alu_iss_pkt0.imm(11 downto 0),
-            csr_wdata            => prf_rdata0,
+            csr_wdata            => csr_write_data,
             csr_op               => rs_alu_iss_pkt0.imm(13 downto 12),
             csr_rdata            => csr_rdata,
             mret_val             => '0',

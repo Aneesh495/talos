@@ -18,6 +18,7 @@ architecture sim of tb_talos_boot is
     signal boot_fetch, done : boolean := false;
     signal branch_seen : std_logic_vector(5 downto 0) := (others=>'0');
     signal predicted_backedge : boolean := false;
+    signal csr_writes : natural := 0;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
     -- Literal RV32I image, crossing the physical BRAM cache-line boundary.
@@ -75,6 +76,7 @@ begin
         assert done and boot_fetch report "Boot did not retire the physical BRAM branch/CSR program" severity failure;
         assert branch_seen="111111" report "Missing physical BRAM branch resolution" severity failure;
         assert predicted_backedge report "Backward BNE never exercised a taken front-end prediction" severity failure;
+        assert csr_writes=4 report "CSR write count: read-only or wrong-path operation wrote the bank" severity failure;
         for i in 0 to 5 loop tick; end loop;
         report "[PASS] tb_talos_boot physical BRAM branch targets and twenty-seven architectural writes including machine scratch CSR operations retired";
         stop;
@@ -134,6 +136,37 @@ begin
             end if;
         end if;
     end process;
+    process(clk)
+        alias enable is << signal .tb_talos_boot.cpu.csr_write_en : std_logic >>;
+        alias data is << signal .tb_talos_boot.cpu.csr_write_data : std_logic_vector(XLEN-1 downto 0) >>;
+        alias pkt is << signal .tb_talos_boot.cpu.rs_alu_iss_pkt0 : rename_pkt_t >>;
+        alias pending is << signal .tb_talos_boot.cpu.csr_pending : std_logic >>;
+        alias older_empty is << signal .tb_talos_boot.cpu.rob_empty : std_logic >>;
+        alias alloc0 is << signal .tb_talos_boot.cpu.rob_alloc_val0 : std_logic >>;
+        alias alloc1 is << signal .tb_talos_boot.cpu.rob_alloc_val1 : std_logic >>;
+        alias renamed is << signal .tb_talos_boot.cpu.rename_bundle : rename_bundle_t >>;
+    begin
+        if rising_edge(clk) and core_rst='1' then
+            if alloc0='1' and renamed(0).is_csr='1' then
+                assert older_empty='1' and alloc1='0' report "CSR dispatch was not isolated" severity failure;
+            end if;
+            if pending='1' then
+                assert alloc0='0' and alloc1='0' report "Younger allocation while CSR pending" severity failure;
+            end if;
+            if enable='1' then
+                assert pkt.imm(11 downto 0)=x"340" report "Unexpected CSR write address" severity failure;
+                case csr_writes is
+                    when 0 => assert pkt.imm(13 downto 12)="01" and data=x"00000035" severity failure;
+                    when 1 => assert pkt.imm(13 downto 12)="10" and data=x"00000002" severity failure;
+                    when 2 => assert pkt.imm(13 downto 12)="11" and data=x"00000004" severity failure;
+                    when 3 => assert pkt.imm(13 downto 12)="01" and data=x"00000000" severity failure;
+                    when others => assert false report "Extra CSR write" severity failure;
+                end case;
+                csr_writes<=csr_writes+1;
+            end if;
+        end if;
+    end process;
+
     process
         alias commit0 is << signal .tb_talos_boot.cpu.commit_val0 : std_logic >>;
         alias commit1 is << signal .tb_talos_boot.cpu.commit_val1 : std_logic >>;
