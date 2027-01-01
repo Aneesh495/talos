@@ -1,0 +1,128 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use std.env.all;
+library work;
+use work.talos_pkg.all;
+use work.talos_axi4_pkg.all;
+
+entity tb_talos_writeback is end entity;
+architecture sim of tb_talos_writeback is
+    signal clk : std_logic := '0';
+    signal rst_n, flush, al, ast, agu, st, commit : std_logic := '0';
+    signal rob : std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
+    signal tag : std_logic_vector(PHYS_REG_BITS-1 downto 0) := "100001";
+    signal op : mem_op_t := MEM_LW;
+    signal addr, data : std_logic_vector(31 downto 0) := (others => '0');
+    signal cv, ce : std_logic;
+    signal ci : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
+    signal cd : std_logic_vector(31 downto 0);
+    signal araddr, rdata, awaddr, wdata : std_logic_vector(31 downto 0) := (others => '0');
+    signal arlen, awlen : std_logic_vector(7 downto 0);
+    signal awsize : std_logic_vector(2 downto 0);
+    signal awburst : std_logic_vector(1 downto 0);
+    signal arvalid, rready, awvalid, wvalid, wlast, bready : std_logic;
+    signal rvalid, rlast, awready, wready, bvalid : std_logic := '0';
+    signal wstrb : std_logic_vector(3 downto 0);
+    function word_at(base, beat : natural) return std_logic_vector is
+    begin
+        return std_logic_vector(to_unsigned(base + 16#10000# + beat * 17, 32));
+    end function;
+begin
+    clk <= not clk after 5 ns;
+    dut : entity work.talos_mem_top port map (
+        clk=>clk, rst_n=>rst_n, flush=>flush,
+        alloc_load=>al, alloc_store=>ast, alloc_rob_idx=>rob, alloc_rd_phys=>tag, alloc_mem_op=>op,
+        lsq_ready=>open, alloc_sq_idx=>open,
+        agu_val=>agu, agu_is_store=>st, agu_addr=>addr, agu_data=>data,
+        agu_rob_idx=>rob, agu_rd_phys=>tag, agu_mem_op=>op,
+        commit_store=>commit, commit_rob_idx=>rob,
+        mem_cdb_val=>cv, mem_cdb_tag=>open, mem_cdb_rob_idx=>ci, mem_cdb_data=>cd,
+        mem_cdb_exc=>ce, mem_cdb_exc_cause=>open, mem_order_violation=>open, violation_rob_idx=>open,
+        m_axi_araddr=>araddr, m_axi_arlen=>arlen, m_axi_arsize=>open, m_axi_arburst=>open,
+        m_axi_arvalid=>arvalid, m_axi_arready=>'1',
+        m_axi_rdata=>rdata, m_axi_rresp=>AXI4_RESP_OKAY, m_axi_rlast=>rlast,
+        m_axi_rvalid=>rvalid, m_axi_rready=>rready,
+        m_axi_awaddr=>awaddr, m_axi_awlen=>awlen, m_axi_awsize=>awsize,
+        m_axi_awburst=>awburst, m_axi_awvalid=>awvalid, m_axi_awready=>awready,
+        m_axi_wdata=>wdata, m_axi_wstrb=>wstrb, m_axi_wlast=>wlast,
+        m_axi_wvalid=>wvalid, m_axi_wready=>wready,
+        m_axi_bvalid=>bvalid, m_axi_bready=>bready
+    );
+    process
+        procedure tick is
+        begin
+            wait until rising_edge(clk); wait for 1 ns;
+        end procedure;
+        procedure cold_load(base, id : natural) is
+        begin
+            rob <= std_logic_vector(to_unsigned(id, ROB_INDEX_BITS));
+            addr <= std_logic_vector(to_unsigned(base,32)); op <= MEM_LW; st <= '0';
+            al <= '1'; tick; al <= '0'; agu <= '1'; tick; agu <= '0';
+            for n in 0 to 30 loop
+                exit when arvalid = '1'; tick;
+            end loop;
+            assert arvalid='1' and araddr=std_logic_vector(to_unsigned(base,32)) and arlen=x"07"
+                report "Expected aligned eight-beat read" severity failure;
+            tick;
+            for beat in 0 to 7 loop
+                rvalid <= '1'; rdata <= word_at(base,beat);
+                if beat=7 then rlast <= '1'; end if;
+                assert rready='1' report "Read burst not ready" severity failure;
+                tick;
+            end loop;
+            rvalid <= '0'; rlast <= '0';
+            for n in 0 to 30 loop
+                exit when cv='1'; tick;
+            end loop;
+            assert cv='1' and ce='0' and ci=std_logic_vector(to_unsigned(id,ROB_INDEX_BITS)) and cd=word_at(base,0)
+                report "Expected load response" severity failure;
+            tick;
+        end procedure;
+        procedure check_beat(beat : natural) is
+            variable expected : std_logic_vector(31 downto 0);
+        begin
+            expected := word_at(16#100#,beat);
+            if beat=3 then expected := x"DEADBEEF"; end if;
+            assert wvalid='1' and wdata=expected and wstrb="1111"
+                report "Writeback beat " & integer'image(beat) & " data or valid mismatch" severity failure;
+            assert (wlast='1') = (beat=7)
+                report "WLAST must mark only the eighth accepted beat" severity failure;
+        end procedure;
+    begin
+        tick; tick; rst_n <= '1'; tick;
+        cold_load(16#100#,1);
+        -- Retire a store to word three. The other seven values must survive.
+        rob <= "00010"; addr <= x"0000010C"; data <= x"DEADBEEF"; op <= MEM_SW; st <= '1';
+        ast <= '1'; tick; ast <= '0'; agu <= '1'; tick; agu <= '0';
+        assert cv='1' and ce='0' and ci="00010" report "Warmed store did not complete" severity failure;
+        commit <= '1'; tick; commit <= '0'; tick;
+        cold_load(16#900#,3); cold_load(16#1100#,4); cold_load(16#1900#,5);
+        cold_load(16#2100#,6);
+        for n in 0 to 20 loop
+            exit when awvalid='1' and wvalid='1'; tick;
+        end loop;
+        assert awvalid='1' and awaddr=x"00000100" and awlen=x"07" and awsize="010" and awburst="01"
+            report "Dirty victim address held with eight-beat burst" severity failure;
+        check_beat(0);
+        tick; check_beat(0);
+        assert awvalid='1' and awaddr=x"00000100" report "Stalled AW lost" severity failure;
+        -- W progresses while AW is stalled; data remains stable during stalls.
+        wready <= '1'; tick; wready <= '0';
+        check_beat(1); tick; check_beat(1);
+        awready <= '1'; tick; awready <= '0';
+        assert awvalid='0' report "Duplicate address after handshake" severity failure;
+        for beat in 1 to 7 loop
+            check_beat(beat);
+            wready <= '1'; tick; wready <= '0';
+            if beat<7 then check_beat(beat+1); tick; end if;
+        end loop;
+        assert wvalid='0' and bready='1' report "Await response only after all eight beats" severity failure;
+        tick; tick;
+        assert wvalid='0' and awvalid='0' and bready='1' report "Duplicate write while waiting for B" severity failure;
+        bvalid <= '1'; tick; bvalid <= '0'; tick;
+        assert wvalid='0' and awvalid='0' and bready='0' report "Duplicate transaction after B" severity failure;
+        report "[PASS] eight dirty victim beats including committed word, independent AW/W stalls and B completion";
+        stop;
+    end process;
+end architecture;
