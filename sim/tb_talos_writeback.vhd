@@ -250,9 +250,70 @@ begin
             end loop;
             report "All allocated loads completed through a stalled, bounded memory window";
         end procedure;
+        procedure failed_load_cohort(base, first_id : natural; early_last : boolean) is
+            variable seen : boolean_vector(0 to 2) := (others=>false);
+            variable count, idx : natural := 0;
+        begin
+            arready <= '0';
+            for i in 0 to 2 loop
+                tag <= std_logic_vector(to_unsigned(40+i,PHYS_REG_BITS));
+                issue_load(base+i*4,first_id+i);
+            end loop;
+            for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
+            assert arvalid='1' and araddr=std_logic_vector(to_unsigned(base,32)) severity failure;
+            arready <= '1'; tick;
+            for beat in 0 to 7 loop
+                rvalid <= '1'; rdata <= word_at(base,beat);
+                if beat=2 and not early_last then rresp <= AXI4_RESP_SLVERR;
+                else rresp <= AXI4_RESP_OKAY; end if;
+                if beat=7 or (early_last and beat=1) then rlast <= '1'; end if;
+                assert rready='1' and cv='0' severity failure;
+                tick;
+                exit when early_last and beat=1;
+            end loop;
+            rvalid <= '0'; rlast <= '0'; rresp <= AXI4_RESP_OKAY;
+            for n in 0 to 35 loop
+                if cv='1' then
+                    assert ce='1' and cause="00101" and unsigned(ci)>=first_id and unsigned(ci)<=first_id+2
+                        report "Malformed read must fault the original load target" severity failure;
+                    idx:=to_integer(unsigned(ci))-first_id;
+                    assert not seen(idx) and unsigned(ct)=40+idx
+                        report "Duplicate or misidentified load fault" severity failure;
+                    seen(idx):=true; count:=count+1;
+                end if;
+                assert arvalid='0' report "Failed shared response retried without a new request" severity failure;
+                tick;
+            end loop;
+            assert count=3 report "Expected three load access faults; got " & integer'image(count) severity failure;
+            tag <= "100001"; cold_load(base,first_id);
+            report "Failed read cohort delivered precise access faults, then retried from cold cache";
+        end procedure;
+        procedure stale_failed_load is
+        begin
+            arready <= '0'; tag <= "101101"; issue_load(16#4600#,9);
+            for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
+            assert arvalid='1' and araddr=x"00004600" severity failure;
+            flush <= '1'; tick; flush <= '0';
+            tag <= "101110"; issue_load(16#4620#,9);
+            assert arvalid='1' and araddr=x"00004600" severity failure;
+            arready <= '1'; tick;
+            rvalid <= '1'; rdata <= word_at(16#4600#,0);
+            rresp <= AXI4_RESP_SLVERR; rlast <= '1'; tick;
+            rvalid <= '0'; rlast <= '0'; rresp <= AXI4_RESP_OKAY;
+            for n in 0 to 30 loop
+                assert cv='0' report "Redirected error escaped into reused target" severity failure;
+                exit when arvalid='1'; tick;
+            end loop;
+            serve_load(16#4620#,9,46);
+            report "Redirected failed burst drained without corrupting reused ROB or MSHR identity";
+        end procedure;
     begin
         tick; tick; rst_n <= '1'; tick;
         full_load_window;
+        rst_n <= '0'; tick; rst_n <= '1'; tick;
+        failed_load_cohort(16#4400#,1,false);
+        failed_load_cohort(16#4420#,4,true);
+        stale_failed_load;
         rst_n <= '0'; tick; rst_n <= '1'; tick;
         cold_load(16#C00#,26);
         same_line_targets;
