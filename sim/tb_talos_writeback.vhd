@@ -56,11 +56,14 @@ begin
         begin
             wait until rising_edge(clk); wait for 1 ns;
         end procedure;
-        procedure cold_load(base, id : natural) is
+        procedure issue_load(base, id : natural) is
         begin
             rob <= std_logic_vector(to_unsigned(id, ROB_INDEX_BITS));
             addr <= std_logic_vector(to_unsigned(base,32)); op <= MEM_LW; st <= '0';
             al <= '1'; tick; al <= '0'; agu <= '1'; tick; agu <= '0';
+        end procedure;
+        procedure serve_load(base, id : natural) is
+        begin
             for n in 0 to 30 loop
                 exit when arvalid = '1'; tick;
             end loop;
@@ -80,6 +83,10 @@ begin
             assert cv='1' and ce='0' and ci=std_logic_vector(to_unsigned(id,ROB_INDEX_BITS)) and cd=word_at(base,0)
                 report "Expected load response" severity failure;
             tick;
+        end procedure;
+        procedure cold_load(base, id : natural) is
+        begin
+            issue_load(base,id); serve_load(base,id);
         end procedure;
         procedure check_beat(beat : natural; base : natural := 16#100#) is
             variable expected : std_logic_vector(31 downto 0);
@@ -122,8 +129,15 @@ begin
         assert wvalid='0' and bready='1' report "Await response only after all eight beats" severity failure;
         flush <= '1'; tick; flush <= '0'; tick;
         assert wvalid='0' and awvalid='0' and bready='1' report "Duplicate write while waiting for B" severity failure;
-        bvalid <= '1'; tick; bvalid <= '0'; tick;
+        -- A queued independent miss remains pending until the successful B.
+        issue_load(16#220#,10);
+        for n in 0 to 3 loop
+            assert arvalid='0' and bready='1' report "Refill overlapped outstanding writeback" severity failure;
+            tick;
+        end loop;
+        bvalid <= '1'; tick; bvalid <= '0';
         assert wvalid='0' and awvalid='0' and bready='0' report "Duplicate transaction after B" severity failure;
+        serve_load(16#220#,10);
         -- A second victim exercises AW-first ordering and a failing B.
         rob <= "00111"; addr <= x"0000090C"; data <= x"DEADBEEF"; op <= MEM_SW; st <= '1';
         ast <= '1'; tick; ast <= '0'; agu <= '1'; tick; agu <= '0';
@@ -152,7 +166,7 @@ begin
                 report "Faulted writeback released memory traffic" severity failure;
             tick;
         end loop;
-        report "[PASS] tb_talos_writeback two eight-beat dirty victims with committed words, independent stalls, flush preservation and failed-response hold";
+        report "[PASS] tb_talos_writeback two eight-beat dirty victims with committed words, independent stalls, queued refill, flush preservation and failed-response hold";
         stop;
     end process;
 end architecture;
