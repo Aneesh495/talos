@@ -181,6 +181,7 @@ architecture rtl of talos_core is
     signal mem_cdb_data       : std_logic_vector(XLEN-1 downto 0);
     signal mem_cdb_exc        : std_logic;
     signal mem_cdb_exc_cause  : std_logic_vector(4 downto 0);
+    signal mem_cdb_fault_addr : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal mem_order_viol     : std_logic;
     signal viol_rob_idx       : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
 
@@ -722,6 +723,7 @@ begin
             mem_cdb_data        => mem_cdb_data,
             mem_cdb_exc         => mem_cdb_exc,
             mem_cdb_exc_cause   => mem_cdb_exc_cause,
+            mem_cdb_fault_addr  => mem_cdb_fault_addr,
             mem_order_violation => mem_order_viol,
             violation_rob_idx   => viol_rob_idx,
             m_axi_araddr        => dcache_araddr,
@@ -784,6 +786,7 @@ begin
             alloc_idx0_out       => rob_alloc_idx0,
             alloc_idx1_out       => rob_alloc_idx1,
             cdb_bus              => cdb_bus,
+            mem_fault_addr       => mem_cdb_fault_addr,
             branch_resolved      => br_resolved,
             branch_rob_idx       => br_rob_idx,
             branch_mispred       => br_mispred_strobe,

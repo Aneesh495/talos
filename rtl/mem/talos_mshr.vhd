@@ -51,6 +51,7 @@ entity talos_mshr is
         cdb_rob_idx     : out std_logic_vector(ROB_INDEX_BITS-1 downto 0);
         cdb_data        : out std_logic_vector(XLEN-1 downto 0);
         cdb_fault       : out std_logic := '0';
+        cdb_fault_addr  : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
         -- D-Cache Line Write-Back Interface
         cache_wr_val    : out std_logic;
@@ -164,6 +165,10 @@ begin
         cdb_tag <= entries(idx).rd_phys;
         cdb_rob_idx <= entries(idx).rob_idx;
         cdb_fault <= bool_to_sl(found) and entries(idx).fault and not flush;
+        cdb_fault_addr <= (others=>'0');
+        if found and entries(idx).fault='1' then
+            cdb_fault_addr <= entries(idx).line_addr & entries(idx).word_offset & entries(idx).byte_offset;
+        end if;
         if entries(idx).fault = '1' then
             cdb_data <= (others => '0');
         else

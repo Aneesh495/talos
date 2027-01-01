@@ -47,6 +47,7 @@ entity talos_mem_top is
         mem_cdb_data        : out std_logic_vector(XLEN-1 downto 0);
         mem_cdb_exc         : out std_logic;
         mem_cdb_exc_cause   : out std_logic_vector(4 downto 0);
+        mem_cdb_fault_addr  : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
         -- Memory Disambiguation Violation Replay to ROB
         mem_order_violation : out std_logic;
@@ -94,6 +95,7 @@ architecture rtl of talos_mem_top is
     signal store_aligned : std_logic;
     signal store_fault_val : std_logic := '0';
     signal store_fault_idx : std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
+    signal store_fault_addr : std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
     signal store_fault_cause : std_logic_vector(4 downto 0) := (others => '0');
     -- A serialized architectural store can fetch clean backing bytes before
     -- completing, but its data enters the cache only on the ROB commit pulse.
@@ -155,6 +157,7 @@ architecture rtl of talos_mem_top is
 
     signal mshr_cdb_val       : std_logic;
     signal mshr_cdb_fault     : std_logic;
+    signal mshr_cdb_fault_addr: std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal mshr_cdb_ready     : std_logic;
     signal mshr_cdb_tag       : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal mshr_cdb_rob       : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
@@ -211,6 +214,7 @@ begin
     begin
         if rst_n = '0' then
             store_fault_val <= '0';
+            store_fault_addr <= (others=>'0');
             cold_state <= COLD_IDLE;
             cold_addr <= (others => '0');
             cold_data <= (others => '0');
@@ -224,6 +228,7 @@ begin
                 if agu_val = '1' and agu_is_store = '1' and store_aligned = '0' then
                     store_fault_val <= '1';
                     store_fault_idx <= agu_rob_idx;
+                    store_fault_addr <= agu_addr;
                     store_fault_cause <= "00110";
                 end if;
                 case cold_state is
@@ -241,6 +246,7 @@ begin
                         if cold_fill_failed = '1' then
                             store_fault_val <= '1';
                             store_fault_idx <= cold_rob;
+                            store_fault_addr <= cold_addr;
                             store_fault_cause <= "00111";
                             cold_state <= COLD_IDLE;
                         elsif cold_fill_done = '1' then
@@ -369,6 +375,7 @@ begin
             cdb_rob_idx     => mshr_cdb_rob,
             cdb_data        => mshr_cdb_data,
             cdb_fault       => mshr_cdb_fault,
+            cdb_fault_addr  => mshr_cdb_fault_addr,
             cache_wr_val    => mshr_cache_wr_val,
             cache_wr_addr   => mshr_cache_wr_addr,
             cache_wr_data   => mshr_cache_wr_data
@@ -389,6 +396,7 @@ begin
     begin
         mem_cdb_exc       <= '0';
         mem_cdb_exc_cause <= (others => '0');
+        mem_cdb_fault_addr <= (others=>'0');
 
         if store_fault_val = '1' then
             mem_cdb_val       <= '1';
@@ -397,6 +405,7 @@ begin
             mem_cdb_data      <= (others => '0');
             mem_cdb_exc       <= '1';
             mem_cdb_exc_cause <= store_fault_cause;
+            mem_cdb_fault_addr <= store_fault_addr;
         elsif lsq_fwd_val = '1' then
             mem_cdb_val     <= '1';
             mem_cdb_tag     <= lsq_fwd_tag;
@@ -413,7 +422,10 @@ begin
             mem_cdb_rob_idx <= mshr_cdb_rob;
             mem_cdb_data    <= mshr_cdb_data;
             mem_cdb_exc     <= mshr_cdb_fault;
-            if mshr_cdb_fault = '1' then mem_cdb_exc_cause <= "00101"; end if;
+            if mshr_cdb_fault = '1' then
+                mem_cdb_exc_cause <= "00101";
+                mem_cdb_fault_addr <= mshr_cdb_fault_addr;
+            end if;
         else
             mem_cdb_val     <= '0';
             mem_cdb_tag     <= (others => '0');

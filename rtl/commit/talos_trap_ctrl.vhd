@@ -18,6 +18,7 @@ entity talos_trap_ctrl is
         rob_trap_val        : in  std_logic;
         rob_trap_cause      : in  std_logic_vector(4 downto 0);
         rob_trap_pc         : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
+        rob_trap_tval       : in  std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
         -- CSR-qualified interrupt inputs (not the raw external lines)
         csr_int_pending     : in  std_logic;
@@ -38,7 +39,7 @@ end entity talos_trap_ctrl;
 architecture rtl of talos_trap_ctrl is
 begin
 
-    process(rob_trap_val, rob_trap_cause, rob_trap_pc,
+    process(rob_trap_val, rob_trap_cause, rob_trap_pc, rob_trap_tval,
             csr_int_pending, irq_resume_pc, ext_int, timer_int, sw_int)
     begin
         if csr_int_pending = '1' then
@@ -64,6 +65,9 @@ begin
             if rob_trap_cause = CAUSE_ECALL_M_MODE or rob_trap_cause = CAUSE_BREAKPOINT or
                rob_trap_cause = CAUSE_ILLEGAL_INSTR then
                 trap_fire_tval <= (others => '0');
+            elsif rob_trap_cause = CAUSE_LOAD_ADDR_MISALIGN or rob_trap_cause = CAUSE_LOAD_ACCESS_FAULT or
+                  rob_trap_cause = CAUSE_STORE_ADDR_MISALIGN or rob_trap_cause = CAUSE_STORE_ACCESS_FAULT then
+                trap_fire_tval <= rob_trap_tval;
             else
                 trap_fire_tval <= rob_trap_pc;
             end if;
