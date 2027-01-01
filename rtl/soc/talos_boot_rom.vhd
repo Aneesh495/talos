@@ -26,11 +26,11 @@ end entity talos_boot_rom;
 architecture rtl of talos_boot_rom is
 
     -- Boot code:
-    -- 0x1000: auipc x1, 0x80000 -> x1 = 0x80001000
-    -- 0x1004: jalr  x0, x1, -0x1000 -> jump to 0x80000000 (Entrypoint in SRAM)
+    -- 0x1000: lui x1, 0x80000 -> x1 = 0x80000000
+    -- 0x1004: jalr  x0, x1, 0 -> jump to 0x80000000 (Entrypoint in SRAM)
     type rom_array_t is array (0 to 15) of std_logic_vector(31 downto 0);
     constant BOOT_CODE : rom_array_t := (
-        0 => x"80000097", -- auipc ra, 0x80000
+        0 => x"800000B7", -- lui ra, 0x80000
         1 => x"00008067", -- jr ra
         2 => x"00000013", -- nop
         3 => x"00000013", -- nop

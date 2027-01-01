@@ -40,203 +40,217 @@ entity talos_axi4_xbar is
 end entity talos_axi4_xbar;
 
 architecture rtl of talos_axi4_xbar is
+    type route_t is (NO_ROUTE, RAM_ROUTE, ROM_ROUTE, UART_ROUTE, TIMER_ROUTE);
+    type read_state_t is (RD_IDLE, RD_RAM, RD_LITE_ISSUE, RD_LITE_RESPONSE, RD_ERROR);
+    type write_state_t is (WR_IDLE, WR_RAM, WR_LITE_DATA, WR_LITE_ISSUE, WR_LITE_RESPONSE, WR_ERROR_DATA, WR_ERROR_RESPONSE);
+    signal rd_state : read_state_t := RD_IDLE;
+    signal wr_state : write_state_t := WR_IDLE;
+    signal rd_route, wr_route : route_t := NO_ROUTE;
+    signal rd_addr, wr_addr : std_logic_vector(31 downto 0) := (others=>'0');
+    signal rd_id, wr_id : std_logic_vector(AXI4_ID_WIDTH-1 downto 0) := (others=>'0');
+    signal rd_prot, wr_prot : std_logic_vector(2 downto 0) := (others=>'0');
+    signal rd_left, wr_left : natural range 0 to 255 := 0;
+    signal wr_word : std_logic_vector(31 downto 0) := (others=>'0');
+    signal rd_error, wr_error : std_logic_vector(1 downto 0) := AXI4_RESP_DECERR;
+    signal lite_aw_done, lite_w_done : std_logic := '0';
+    signal lite_r, lite_b : axil_s2m_t;
+    signal ar_route, aw_route : route_t;
 
-    type slave_sel_t is (SEL_NONE, SEL_ROM, SEL_RAM, SEL_UART, SEL_TIMER);
-    signal ar_sel : slave_sel_t;
-    signal aw_sel : slave_sel_t;
+    function decode(addr : std_logic_vector(31 downto 0)) return route_t is
+    begin
+        if addr(31 downto 28)=x"8" then return RAM_ROUTE;
+        elsif unsigned(addr)>=unsigned'(x"00001000") and unsigned(addr)<=unsigned'(x"0000103F") then return ROM_ROUTE;
+        elsif addr(31 downto 4)=x"1000000" then return UART_ROUTE;
+        elsif addr(31 downto 4)=x"1100000" then return TIMER_ROUTE;
+        else return NO_ROUTE;
+        end if;
+    end function;
 
-    signal ar_sel_reg : slave_sel_t := SEL_NONE;
+    function rom_read_ok(addr : std_logic_vector(31 downto 0); len : std_logic_vector(7 downto 0);
+                         size : std_logic_vector(2 downto 0); burst : std_logic_vector(1 downto 0);
+                         lock : std_logic) return boolean is
+    begin
+        return addr(1 downto 0)="00" and size="010" and burst=AXI4_BURST_INCR and lock='0'
+           and to_integer(unsigned(addr(5 downto 0))) + 4*(to_integer(unsigned(len))+1)<=64;
+    end function;
 
+    function lite_ok(addr : std_logic_vector(31 downto 0); len : std_logic_vector(7 downto 0);
+                     size : std_logic_vector(2 downto 0); burst : std_logic_vector(1 downto 0);
+                     lock : std_logic) return boolean is
+    begin
+        return addr(1 downto 0)="00" and len=x"00" and size="010" and burst=AXI4_BURST_INCR and lock='0';
+    end function;
 begin
+    ar_route <= decode(s_axi_m2s.araddr);
+    aw_route <= decode(s_axi_m2s.awaddr);
+    lite_r <= rom_s2m when rd_route=ROM_ROUTE else uart_s2m when rd_route=UART_ROUTE else timer_s2m;
+    lite_b <= uart_s2m when wr_route=UART_ROUTE else timer_s2m;
 
-    -- Decode Read Address
-    process(s_axi_m2s.araddr)
+    process(all)
+        variable upstream : axi4_s2m_t;
+        variable memory : axi4_m2s_t;
+        variable rom, uart, timer, rd, wr : axil_m2s_t;
     begin
-        if s_axi_m2s.araddr(31 downto 28) = x"8" then
-            ar_sel <= SEL_RAM;
-        elsif s_axi_m2s.araddr(31 downto 16) = x"0000" and unsigned(s_axi_m2s.araddr(15 downto 12)) <= 1 then
-            ar_sel <= SEL_ROM;
-        elsif s_axi_m2s.araddr(31 downto 24) = x"10" then
-            ar_sel <= SEL_UART;
-        elsif s_axi_m2s.araddr(31 downto 24) = x"11" then
-            ar_sel <= SEL_TIMER;
-        else
-            ar_sel <= SEL_RAM; -- Default fallback
-        end if;
-    end process;
-
-    -- Decode Write Address
-    process(s_axi_m2s.awaddr)
-    begin
-        if s_axi_m2s.awaddr(31 downto 28) = x"8" then
-            aw_sel <= SEL_RAM;
-        elsif s_axi_m2s.awaddr(31 downto 24) = x"10" then
-            aw_sel <= SEL_UART;
-        elsif s_axi_m2s.awaddr(31 downto 24) = x"11" then
-            aw_sel <= SEL_TIMER;
-        else
-            aw_sel <= SEL_RAM;
-        end if;
-    end process;
-
-    -- Latch active read slave on AR handshake
-    process(clk, rst_n)
-    begin
-        if rst_n = '0' then
-            ar_sel_reg <= SEL_NONE;
-        elsif rising_edge(clk) then
-            if s_axi_m2s.arvalid = '1' and s_axi_s2m.arready = '1' then
-                ar_sel_reg <= ar_sel;
+        upstream := AXI4_S2M_INIT;
+        memory := AXI4_M2S_INIT;
+        rom := AXIL_M2S_INIT; uart := AXIL_M2S_INIT; timer := AXIL_M2S_INIT;
+        rd := AXIL_M2S_INIT; wr := AXIL_M2S_INIT;
+        if rst_n='1' then
+            case rd_state is
+                when RD_IDLE =>
+                    if ar_route=RAM_ROUTE then
+                        memory.arid:=s_axi_m2s.arid; memory.araddr:=s_axi_m2s.araddr;
+                        memory.arlen:=s_axi_m2s.arlen; memory.arsize:=s_axi_m2s.arsize;
+                        memory.arburst:=s_axi_m2s.arburst; memory.arlock:=s_axi_m2s.arlock;
+                        memory.arcache:=s_axi_m2s.arcache; memory.arprot:=s_axi_m2s.arprot;
+                        memory.arqos:=s_axi_m2s.arqos; memory.arvalid:=s_axi_m2s.arvalid;
+                        upstream.arready:=ram_s2m.arready;
+                    else
+                        upstream.arready:='1';
+                    end if;
+                when RD_RAM =>
+                    memory.rready:=s_axi_m2s.rready;
+                    upstream.rid:=ram_s2m.rid; upstream.rdata:=ram_s2m.rdata;
+                    upstream.rresp:=ram_s2m.rresp; upstream.rlast:=ram_s2m.rlast;
+                    upstream.rvalid:=ram_s2m.rvalid;
+                when RD_LITE_ISSUE =>
+                    rd.araddr:=rd_addr; rd.arprot:=rd_prot; rd.arvalid:='1';
+                when RD_LITE_RESPONSE =>
+                    rd.rready:=s_axi_m2s.rready;
+                    upstream.rid:=rd_id; upstream.rdata:=lite_r.rdata;
+                    upstream.rresp:=lite_r.rresp; upstream.rvalid:=lite_r.rvalid;
+                    if rd_left=0 then upstream.rlast:='1'; end if;
+                when RD_ERROR =>
+                    upstream.rid:=rd_id; upstream.rresp:=rd_error; upstream.rvalid:='1';
+                    if rd_left=0 then upstream.rlast:='1'; end if;
+            end case;
+            case wr_state is
+                when WR_IDLE =>
+                    if aw_route=RAM_ROUTE then
+                        memory.awid:=s_axi_m2s.awid; memory.awaddr:=s_axi_m2s.awaddr;
+                        memory.awlen:=s_axi_m2s.awlen; memory.awsize:=s_axi_m2s.awsize;
+                        memory.awburst:=s_axi_m2s.awburst; memory.awlock:=s_axi_m2s.awlock;
+                        memory.awcache:=s_axi_m2s.awcache; memory.awprot:=s_axi_m2s.awprot;
+                        memory.awqos:=s_axi_m2s.awqos; memory.awvalid:=s_axi_m2s.awvalid;
+                        upstream.awready:=ram_s2m.awready;
+                    else
+                        upstream.awready:='1';
+                    end if;
+                when WR_RAM =>
+                    memory.wdata:=s_axi_m2s.wdata; memory.wstrb:=s_axi_m2s.wstrb;
+                    memory.wlast:=s_axi_m2s.wlast; memory.wvalid:=s_axi_m2s.wvalid;
+                    memory.bready:=s_axi_m2s.bready;
+                    upstream.wready:=ram_s2m.wready; upstream.bid:=ram_s2m.bid;
+                    upstream.bresp:=ram_s2m.bresp; upstream.bvalid:=ram_s2m.bvalid;
+                when WR_LITE_DATA | WR_ERROR_DATA =>
+                    upstream.wready:='1';
+                when WR_LITE_ISSUE =>
+                    wr.awaddr:=wr_addr; wr.awprot:=wr_prot; wr.awvalid:=not lite_aw_done;
+                    wr.wdata:=wr_word; wr.wstrb:="1111"; wr.wvalid:=not lite_w_done;
+                when WR_LITE_RESPONSE =>
+                    wr.bready:=s_axi_m2s.bready;
+                    upstream.bid:=wr_id; upstream.bresp:=lite_b.bresp; upstream.bvalid:=lite_b.bvalid;
+                when WR_ERROR_RESPONSE =>
+                    upstream.bid:=wr_id; upstream.bresp:=wr_error; upstream.bvalid:='1';
+            end case;
+            if rd_route=ROM_ROUTE then
+                rom.araddr:=rd.araddr; rom.arprot:=rd.arprot; rom.arvalid:=rd.arvalid; rom.rready:=rd.rready;
+            elsif rd_route=UART_ROUTE then
+                uart.araddr:=rd.araddr; uart.arprot:=rd.arprot; uart.arvalid:=rd.arvalid; uart.rready:=rd.rready;
+            elsif rd_route=TIMER_ROUTE then
+                timer.araddr:=rd.araddr; timer.arprot:=rd.arprot; timer.arvalid:=rd.arvalid; timer.rready:=rd.rready;
+            end if;
+            if wr_route=UART_ROUTE then
+                uart.awaddr:=wr.awaddr; uart.awprot:=wr.awprot; uart.awvalid:=wr.awvalid;
+                uart.wdata:=wr.wdata; uart.wstrb:=wr.wstrb; uart.wvalid:=wr.wvalid; uart.bready:=wr.bready;
+            elsif wr_route=TIMER_ROUTE then
+                timer.awaddr:=wr.awaddr; timer.awprot:=wr.awprot; timer.awvalid:=wr.awvalid;
+                timer.wdata:=wr.wdata; timer.wstrb:=wr.wstrb; timer.wvalid:=wr.wvalid; timer.bready:=wr.bready;
             end if;
         end if;
+        s_axi_s2m<=upstream; ram_m2s<=memory; rom_m2s<=rom; uart_m2s<=uart; timer_m2s<=timer;
     end process;
 
-    -- Drive RAM Port (Full AXI4)
-    ram_m2s.awid    <= s_axi_m2s.awid;
-    ram_m2s.awaddr  <= s_axi_m2s.awaddr;
-    ram_m2s.awlen   <= s_axi_m2s.awlen;
-    ram_m2s.awsize  <= s_axi_m2s.awsize;
-    ram_m2s.awburst <= s_axi_m2s.awburst;
-    ram_m2s.awlock  <= s_axi_m2s.awlock;
-    ram_m2s.awcache <= s_axi_m2s.awcache;
-    ram_m2s.awprot  <= s_axi_m2s.awprot;
-    ram_m2s.awqos   <= s_axi_m2s.awqos;
-    ram_m2s.awvalid <= s_axi_m2s.awvalid when aw_sel = SEL_RAM else '0';
-
-    ram_m2s.wdata   <= s_axi_m2s.wdata;
-    ram_m2s.wstrb   <= s_axi_m2s.wstrb;
-    ram_m2s.wlast   <= s_axi_m2s.wlast;
-    ram_m2s.wvalid  <= s_axi_m2s.wvalid when aw_sel = SEL_RAM else '0';
-    ram_m2s.bready  <= s_axi_m2s.bready;
-
-    ram_m2s.arid    <= s_axi_m2s.arid;
-    ram_m2s.araddr  <= s_axi_m2s.araddr;
-    ram_m2s.arlen   <= s_axi_m2s.arlen;
-    ram_m2s.arsize  <= s_axi_m2s.arsize;
-    ram_m2s.arburst <= s_axi_m2s.arburst;
-    ram_m2s.arlock  <= s_axi_m2s.arlock;
-    ram_m2s.arcache <= s_axi_m2s.arcache;
-    ram_m2s.arprot  <= s_axi_m2s.arprot;
-    ram_m2s.arqos   <= s_axi_m2s.arqos;
-    ram_m2s.arvalid <= s_axi_m2s.arvalid when ar_sel = SEL_RAM else '0';
-    ram_m2s.rready  <= s_axi_m2s.rready;
-
-    -- Drive ROM Port (AXI4-Lite)
-    rom_m2s.araddr  <= s_axi_m2s.araddr;
-    rom_m2s.arprot  <= s_axi_m2s.arprot;
-    rom_m2s.arvalid <= s_axi_m2s.arvalid when ar_sel = SEL_ROM else '0';
-    rom_m2s.rready  <= s_axi_m2s.rready;
-    rom_m2s.awaddr  <= (others => '0');
-    rom_m2s.awprot  <= (others => '0');
-    rom_m2s.awvalid <= '0';
-    rom_m2s.wdata   <= (others => '0');
-    rom_m2s.wstrb   <= (others => '0');
-    rom_m2s.wvalid  <= '0';
-    rom_m2s.bready  <= '0';
-
-    -- Drive UART Port (AXI4-Lite)
-    uart_m2s.araddr  <= s_axi_m2s.araddr;
-    uart_m2s.arprot  <= s_axi_m2s.arprot;
-    uart_m2s.arvalid <= s_axi_m2s.arvalid when ar_sel = SEL_UART else '0';
-    uart_m2s.rready  <= s_axi_m2s.rready;
-
-    uart_m2s.awaddr  <= s_axi_m2s.awaddr;
-    uart_m2s.awprot  <= s_axi_m2s.awprot;
-    uart_m2s.awvalid <= s_axi_m2s.awvalid when aw_sel = SEL_UART else '0';
-    uart_m2s.wdata   <= s_axi_m2s.wdata;
-    uart_m2s.wstrb   <= s_axi_m2s.wstrb;
-    uart_m2s.wvalid  <= s_axi_m2s.wvalid when aw_sel = SEL_UART else '0';
-    uart_m2s.bready  <= s_axi_m2s.bready;
-
-    -- Drive Timer Port (AXI4-Lite)
-    timer_m2s.araddr  <= s_axi_m2s.araddr;
-    timer_m2s.arprot  <= s_axi_m2s.arprot;
-    timer_m2s.arvalid <= s_axi_m2s.arvalid when ar_sel = SEL_TIMER else '0';
-    timer_m2s.rready  <= s_axi_m2s.rready;
-
-    timer_m2s.awaddr  <= s_axi_m2s.awaddr;
-    timer_m2s.awprot  <= s_axi_m2s.awprot;
-    timer_m2s.awvalid <= s_axi_m2s.awvalid when aw_sel = SEL_TIMER else '0';
-    timer_m2s.wdata   <= s_axi_m2s.wdata;
-    timer_m2s.wstrb   <= s_axi_m2s.wstrb;
-    timer_m2s.wvalid  <= s_axi_m2s.wvalid when aw_sel = SEL_TIMER else '0';
-    timer_m2s.bready  <= s_axi_m2s.bready;
-
-    -- Multiplex Responses back to CPU Core Master
-    process(ar_sel, ar_sel_reg, aw_sel, ram_s2m, rom_s2m, uart_s2m, timer_s2m)
-        variable cur_r_sel : slave_sel_t;
+    process(clk,rst_n)
     begin
-        -- Address Ready
-        case ar_sel is
-            when SEL_RAM   => s_axi_s2m.arready <= ram_s2m.arready;
-            when SEL_ROM   => s_axi_s2m.arready <= rom_s2m.arready;
-            when SEL_UART  => s_axi_s2m.arready <= uart_s2m.arready;
-            when SEL_TIMER => s_axi_s2m.arready <= timer_s2m.arready;
-            when others    => s_axi_s2m.arready <= '0';
-        end case;
-
-        case aw_sel is
-            when SEL_RAM   => s_axi_s2m.awready <= ram_s2m.awready;
-                              s_axi_s2m.wready  <= ram_s2m.wready;
-                              s_axi_s2m.bid     <= ram_s2m.bid;
-                              s_axi_s2m.bresp   <= ram_s2m.bresp;
-                              s_axi_s2m.bvalid  <= ram_s2m.bvalid;
-            when SEL_UART  => s_axi_s2m.awready <= uart_s2m.awready;
-                              s_axi_s2m.wready  <= uart_s2m.wready;
-                              s_axi_s2m.bid     <= (others => '0');
-                              s_axi_s2m.bresp   <= uart_s2m.bresp;
-                              s_axi_s2m.bvalid  <= uart_s2m.bvalid;
-            when SEL_TIMER => s_axi_s2m.awready <= timer_s2m.awready;
-                              s_axi_s2m.wready  <= timer_s2m.wready;
-                              s_axi_s2m.bid     <= (others => '0');
-                              s_axi_s2m.bresp   <= timer_s2m.bresp;
-                              s_axi_s2m.bvalid  <= timer_s2m.bvalid;
-            when others    => s_axi_s2m.awready <= '0';
-                              s_axi_s2m.wready  <= '0';
-                              s_axi_s2m.bid     <= (others => '0');
-                              s_axi_s2m.bresp   <= AXI4_RESP_DECERR;
-                              s_axi_s2m.bvalid  <= '0';
-        end case;
-
-        -- Read Data Multiplexing
-        if ar_sel_reg /= SEL_NONE then
-            cur_r_sel := ar_sel_reg;
-        else
-            cur_r_sel := ar_sel;
+        if rst_n='0' then
+            rd_state<=RD_IDLE; rd_route<=NO_ROUTE; rd_addr<=(others=>'0');
+            rd_id<=(others=>'0'); rd_left<=0; rd_prot<=(others=>'0'); rd_error<=AXI4_RESP_DECERR;
+            wr_state<=WR_IDLE; wr_route<=NO_ROUTE; wr_addr<=(others=>'0');
+            wr_id<=(others=>'0'); wr_left<=0; wr_prot<=(others=>'0'); wr_word<=(others=>'0');
+            wr_error<=AXI4_RESP_DECERR; lite_aw_done<='0'; lite_w_done<='0';
+        elsif rising_edge(clk) then
+            case rd_state is
+                when RD_IDLE =>
+                    if s_axi_m2s.arvalid='1' and s_axi_s2m.arready='1' then
+                        rd_route<=ar_route; rd_addr<=s_axi_m2s.araddr; rd_prot<=s_axi_m2s.arprot;
+                        rd_id<=s_axi_m2s.arid; rd_left<=to_integer(unsigned(s_axi_m2s.arlen));
+                        case ar_route is
+                            when RAM_ROUTE => rd_state<=RD_RAM;
+                            when ROM_ROUTE =>
+                                if rom_read_ok(s_axi_m2s.araddr,s_axi_m2s.arlen,s_axi_m2s.arsize,s_axi_m2s.arburst,s_axi_m2s.arlock) then
+                                    rd_state<=RD_LITE_ISSUE;
+                                else rd_state<=RD_ERROR; rd_error<=AXI4_RESP_SLVERR; end if;
+                            when UART_ROUTE | TIMER_ROUTE =>
+                                if lite_ok(s_axi_m2s.araddr,s_axi_m2s.arlen,s_axi_m2s.arsize,s_axi_m2s.arburst,s_axi_m2s.arlock) then
+                                    rd_state<=RD_LITE_ISSUE;
+                                else rd_state<=RD_ERROR; rd_error<=AXI4_RESP_SLVERR; end if;
+                            when NO_ROUTE => rd_state<=RD_ERROR; rd_error<=AXI4_RESP_DECERR;
+                        end case;
+                    end if;
+                when RD_RAM =>
+                    if ram_s2m.rvalid='1' and s_axi_m2s.rready='1' and ram_s2m.rlast='1' then rd_state<=RD_IDLE; end if;
+                when RD_LITE_ISSUE =>
+                    if lite_r.arready='1' then rd_state<=RD_LITE_RESPONSE; end if;
+                when RD_LITE_RESPONSE =>
+                    if lite_r.rvalid='1' and s_axi_m2s.rready='1' then
+                        if rd_left=0 then rd_state<=RD_IDLE;
+                        else rd_left<=rd_left-1; rd_addr<=std_logic_vector(unsigned(rd_addr)+4); rd_state<=RD_LITE_ISSUE;
+                        end if;
+                    end if;
+                when RD_ERROR =>
+                    if s_axi_m2s.rready='1' then
+                        if rd_left=0 then rd_state<=RD_IDLE; else rd_left<=rd_left-1; end if;
+                    end if;
+            end case;
+            case wr_state is
+                when WR_IDLE =>
+                    if s_axi_m2s.awvalid='1' and s_axi_s2m.awready='1' then
+                        wr_route<=aw_route; wr_addr<=s_axi_m2s.awaddr; wr_prot<=s_axi_m2s.awprot;
+                        wr_id<=s_axi_m2s.awid; wr_left<=to_integer(unsigned(s_axi_m2s.awlen));
+                        case aw_route is
+                            when RAM_ROUTE => wr_state<=WR_RAM;
+                            when UART_ROUTE | TIMER_ROUTE =>
+                                if lite_ok(s_axi_m2s.awaddr,s_axi_m2s.awlen,s_axi_m2s.awsize,s_axi_m2s.awburst,s_axi_m2s.awlock) then
+                                    wr_state<=WR_LITE_DATA;
+                                else wr_state<=WR_ERROR_DATA; wr_error<=AXI4_RESP_SLVERR; end if;
+                            when others => wr_state<=WR_ERROR_DATA; wr_error<=AXI4_RESP_DECERR;
+                        end case;
+                    end if;
+                when WR_RAM =>
+                    if ram_s2m.bvalid='1' and s_axi_m2s.bready='1' then wr_state<=WR_IDLE; end if;
+                when WR_LITE_DATA =>
+                    if s_axi_m2s.wvalid='1' then
+                        if s_axi_m2s.wlast='1' and s_axi_m2s.wstrb="1111" then
+                            wr_word<=s_axi_m2s.wdata; lite_aw_done<='0'; lite_w_done<='0'; wr_state<=WR_LITE_ISSUE;
+                        else wr_state<=WR_ERROR_RESPONSE; wr_error<=AXI4_RESP_SLVERR; end if;
+                    end if;
+                when WR_LITE_ISSUE =>
+                    if lite_b.awready='1' then lite_aw_done<='1'; end if;
+                    if lite_b.wready='1' then lite_w_done<='1'; end if;
+                    if (lite_aw_done='1' or lite_b.awready='1') and (lite_w_done='1' or lite_b.wready='1') then
+                        wr_state<=WR_LITE_RESPONSE;
+                    end if;
+                when WR_LITE_RESPONSE =>
+                    if lite_b.bvalid='1' and s_axi_m2s.bready='1' then wr_state<=WR_IDLE; end if;
+                when WR_ERROR_DATA =>
+                    if s_axi_m2s.wvalid='1' then
+                        if wr_left=0 or s_axi_m2s.wlast='1' then wr_state<=WR_ERROR_RESPONSE;
+                        else wr_left<=wr_left-1; end if;
+                    end if;
+                when WR_ERROR_RESPONSE =>
+                    if s_axi_m2s.bready='1' then wr_state<=WR_IDLE; end if;
+            end case;
         end if;
-
-        case cur_r_sel is
-            when SEL_RAM =>
-                s_axi_s2m.rid    <= ram_s2m.rid;
-                s_axi_s2m.rdata  <= ram_s2m.rdata;
-                s_axi_s2m.rresp  <= ram_s2m.rresp;
-                s_axi_s2m.rlast  <= ram_s2m.rlast;
-                s_axi_s2m.rvalid <= ram_s2m.rvalid;
-            when SEL_ROM =>
-                s_axi_s2m.rid    <= (others => '0');
-                s_axi_s2m.rdata  <= rom_s2m.rdata;
-                s_axi_s2m.rresp  <= rom_s2m.rresp;
-                s_axi_s2m.rlast  <= '1';
-                s_axi_s2m.rvalid <= rom_s2m.rvalid;
-            when SEL_UART =>
-                s_axi_s2m.rid    <= (others => '0');
-                s_axi_s2m.rdata  <= uart_s2m.rdata;
-                s_axi_s2m.rresp  <= uart_s2m.rresp;
-                s_axi_s2m.rlast  <= '1';
-                s_axi_s2m.rvalid <= uart_s2m.rvalid;
-            when SEL_TIMER =>
-                s_axi_s2m.rid    <= (others => '0');
-                s_axi_s2m.rdata  <= timer_s2m.rdata;
-                s_axi_s2m.rresp  <= timer_s2m.rresp;
-                s_axi_s2m.rlast  <= '1';
-                s_axi_s2m.rvalid <= timer_s2m.rvalid;
-            when others =>
-                s_axi_s2m.rid    <= (others => '0');
-                s_axi_s2m.rdata  <= (others => '0');
-                s_axi_s2m.rresp  <= AXI4_RESP_DECERR;
-                s_axi_s2m.rlast  <= '1';
-                s_axi_s2m.rvalid <= '0';
-        end case;
     end process;
-
 end architecture rtl;
