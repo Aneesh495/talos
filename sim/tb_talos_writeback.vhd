@@ -167,6 +167,29 @@ begin
         serve_store(16#580#,17,true);
         tick; flush <= '1'; tick; flush <= '0'; tick;
         cold_load(16#580#,18);
+
+        -- A redirected offer must drain without publishing a stale store
+        -- completion, even when the new store reuses the same ROB identity.
+        arready <= '0';
+        cold_store_issue(16#6A0#,19,MEM_SW,x"11111111");
+        for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
+        assert arvalid='1' and araddr=x"000006A0" severity failure;
+        flush <= '1'; tick; flush <= '0';
+        cold_store_issue(16#6E0#,19,MEM_SW,x"22222222");
+        assert arvalid='1' and araddr=x"000006A0" report "Redirect reassigned an exposed AR" severity failure;
+        arready <= '1'; tick;
+        for beat in 0 to 7 loop
+            rvalid <= '1'; rdata <= word_at(16#6A0#,beat);
+            if beat=7 then rlast <= '1'; end if;
+            assert rready='1' and cv='0' report "Stale redirected fill escaped its owner" severity failure;
+            tick;
+        end loop;
+        rvalid <= '0'; rlast <= '0';
+        assert cv='0' report "Stale fill completed reused store identity" severity failure;
+        serve_store(16#6E0#,19);
+        commit <= '1'; tick; commit <= '0'; tick;
+        check_resident(16#6E0#,20,x"22222222");
+        cold_load(16#6A0#,21);
         cold_load(16#900#,3); cold_load(16#1100#,4); cold_load(16#1900#,5);
         cold_load(16#2100#,6);
         for n in 0 to 20 loop
