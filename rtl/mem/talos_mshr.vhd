@@ -40,6 +40,7 @@ entity talos_mshr is
 
         -- Memory Refill Completion (from AXI4 Master)
         refill_done_val : in  std_logic;
+        refill_fail_val : in  std_logic := '0';
         refill_mshr_id  : in  std_logic_vector(INDEX_BITS-1 downto 0);
         refill_data     : in  std_logic_vector(LINE_SIZE_BITS-1 downto 0);
 
@@ -49,6 +50,7 @@ entity talos_mshr is
         cdb_tag         : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         cdb_rob_idx     : out std_logic_vector(ROB_INDEX_BITS-1 downto 0);
         cdb_data        : out std_logic_vector(XLEN-1 downto 0);
+        cdb_fault       : out std_logic := '0';
 
         -- D-Cache Line Write-Back Interface
         cache_wr_val    : out std_logic;
@@ -63,6 +65,7 @@ architecture rtl of talos_mshr is
         valid       : std_logic;
         dispatched  : std_logic; -- Owns or shares an accepted line request
         ready       : std_logic; -- Completed backing line, awaits CDB
+        fault       : std_logic; -- Failed backing read; no cache install
         line_addr   : std_logic_vector(ADDR_WIDTH-1 downto 5);
         word_offset : std_logic_vector(2 downto 0);
         byte_offset : std_logic_vector(1 downto 0);
@@ -76,6 +79,7 @@ architecture rtl of talos_mshr is
         valid       => '0',
         dispatched  => '0',
         ready       => '0',
+        fault       => '0',
         line_addr   => (others => '0'),
         word_offset => (others => '0'),
         byte_offset => (others => '0'),
@@ -159,7 +163,12 @@ begin
         cdb_val <= bool_to_sl(found) and not flush;
         cdb_tag <= entries(idx).rd_phys;
         cdb_rob_idx <= entries(idx).rob_idx;
-        cdb_data <= format_load_word(word32, entries(idx).byte_offset, entries(idx).mem_op);
+        cdb_fault <= bool_to_sl(found) and entries(idx).fault and not flush;
+        if entries(idx).fault = '1' then
+            cdb_data <= (others => '0');
+        else
+            cdb_data <= format_load_word(word32, entries(idx).byte_offset, entries(idx).mem_op);
+        end if;
     end process;
 
     -- Search for pending undispatched entries to send to AXI4 Master
@@ -187,12 +196,14 @@ begin
         variable ref_idx : integer range 0 to DEPTH-1;
         variable incoming_match : boolean;
         variable completed_match : boolean;
+        variable failed_match : boolean;
     begin
         if rst_n = '0' then
             for i in 0 to DEPTH-1 loop
                 entries(i).valid <= '0';
                 entries(i).dispatched <= '0';
                 entries(i).ready <= '0';
+                entries(i).fault <= '0';
             end loop;
             response_line <= (others => '0');
             response_addr <= (others => '0');
@@ -230,20 +241,21 @@ begin
                 end if;
 
                 ref_idx := to_integer(unsigned(refill_mshr_id));
-                if refill_done_val = '1' and entries(ref_idx).valid = '1' then
+                if (refill_done_val = '1' or refill_fail_val = '1') and entries(ref_idx).valid = '1' then
                     -- Existing targets all share the same line. Do not
                     -- overwrite their destination or subword selectors.
                     assert not response_active report "Overlapping completed MSHR response lines" severity failure;
                     response_line <= refill_data;
                     response_addr <= entries(ref_idx).line_addr;
-                    install_window <= '1';
+                    install_window <= refill_done_val;
                     for i in 0 to DEPTH-1 loop
                         if entries(i).valid = '1' and entries(i).line_addr = entries(ref_idx).line_addr then
                             entries(i).ready <= '1';
+                            entries(i).fault <= refill_fail_val;
                             entries(i).dispatched <= '1';
                         end if;
                     end loop;
-                    cache_wr_val <= '1';
+                    cache_wr_val <= refill_done_val;
                     cache_wr_addr <= entries(ref_idx).line_addr & "00000";
                     cache_wr_data <= refill_data;
                 end if;
@@ -251,11 +263,14 @@ begin
                 -- One independent slot per target. Join both an in-flight
                 -- cohort and a returning line during its cache-install edge.
                 if alloc_val = '1' and free_id_found then
-                    incoming_match := refill_done_val = '1' and entries(ref_idx).valid = '1'
+                    incoming_match := (refill_done_val = '1' or refill_fail_val = '1') and entries(ref_idx).valid = '1'
                         and entries(ref_idx).line_addr = alloc_addr(ADDR_WIDTH-1 downto 5);
                     completed_match := window_match or
                         (merge_found and entries(merge_idx).ready = '1') or incoming_match;
+                    failed_match := (incoming_match and refill_fail_val = '1') or
+                        (merge_found and entries(merge_idx).ready = '1' and entries(merge_idx).fault = '1');
                     entries(free_id_idx).valid <= '1';
+                    entries(free_id_idx).fault <= bool_to_sl(failed_match);
                     entries(free_id_idx).dispatched <= bool_to_sl(merge_found or completed_match);
                     entries(free_id_idx).ready <= bool_to_sl(completed_match);
                     entries(free_id_idx).line_addr <= alloc_addr(ADDR_WIDTH-1 downto 5);

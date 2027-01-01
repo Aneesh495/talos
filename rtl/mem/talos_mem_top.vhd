@@ -149,10 +149,12 @@ architecture rtl of talos_mem_top is
     signal mshr_axi_req_id    : std_logic_vector(LQ_INDEX_BITS-1 downto 0);
 
     signal mshr_refill_done   : std_logic;
+    signal mshr_refill_failed : std_logic;
     signal mshr_refill_id     : std_logic_vector(LQ_INDEX_BITS-1 downto 0);
     signal mshr_refill_data   : std_logic_vector(255 downto 0);
 
     signal mshr_cdb_val       : std_logic;
+    signal mshr_cdb_fault     : std_logic;
     signal mshr_cdb_ready     : std_logic;
     signal mshr_cdb_tag       : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal mshr_cdb_rob       : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
@@ -174,6 +176,7 @@ architecture rtl of talos_mem_top is
     signal refill_addr        : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal refill_id          : std_logic_vector(LQ_INDEX_BITS-1 downto 0);
     signal refill_discard     : std_logic;
+    signal refill_cancelled   : std_logic;
     signal mshr_offer_ready   : std_logic;
     signal cache_refill_ready : std_logic;
     signal victim_ready       : std_logic;
@@ -357,6 +360,7 @@ begin
             axi_req_mshr_id => mshr_axi_req_id,
             axi_req_ready   => mshr_offer_ready,
             refill_done_val => mshr_refill_done,
+            refill_fail_val => mshr_refill_failed,
             refill_mshr_id  => mshr_refill_id,
             refill_data     => mshr_refill_data,
             cdb_ready       => mshr_cdb_ready,
@@ -364,6 +368,7 @@ begin
             cdb_tag         => mshr_cdb_tag,
             cdb_rob_idx     => mshr_cdb_rob,
             cdb_data        => mshr_cdb_data,
+            cdb_fault       => mshr_cdb_fault,
             cache_wr_val    => mshr_cache_wr_val,
             cache_wr_addr   => mshr_cache_wr_addr,
             cache_wr_data   => mshr_cache_wr_data
@@ -407,6 +412,8 @@ begin
             mem_cdb_tag     <= mshr_cdb_tag;
             mem_cdb_rob_idx <= mshr_cdb_rob;
             mem_cdb_data    <= mshr_cdb_data;
+            mem_cdb_exc     <= mshr_cdb_fault;
+            if mshr_cdb_fault = '1' then mem_cdb_exc_cause <= "00101"; end if;
         else
             mem_cdb_val     <= '0';
             mem_cdb_tag     <= (others => '0');
@@ -443,16 +450,19 @@ begin
             refill_addr      <= (others => '0');
             refill_id        <= (others => '0');
             refill_discard   <= '0';
+            refill_cancelled <= '0';
             refill_is_store  <= '0';
             cold_fill_done   <= '0';
             cold_fill_failed <= '0';
             r_beat_cnt       <= 0;
             r_line_buf       <= (others => '0');
             mshr_refill_done <= '0';
+            mshr_refill_failed <= '0';
             mshr_refill_id   <= (others => '0');
             mshr_refill_data <= (others => '0');
         elsif rising_edge(clk) then
             mshr_refill_done <= '0';
+            mshr_refill_failed <= '0';
             cold_fill_done <= '0';
             cold_fill_failed <= '0';
             -- A pending external offer cannot be withdrawn after the arbiter
@@ -460,6 +470,7 @@ begin
             -- into an MSHR slot that may have been allocated after the flush.
             if flush = '1' and refill_state /= REF_IDLE then
                 refill_discard <= '1';
+                refill_cancelled <= '1';
             end if;
             case refill_state is
                 when REF_IDLE =>
@@ -467,6 +478,7 @@ begin
                         refill_addr <= cold_addr(ADDR_WIDTH-1 downto 5) & "00000";
                         refill_is_store <= '1';
                         refill_discard <= '0';
+                        refill_cancelled <= '0';
                         r_beat_cnt <= 0;
                         r_line_buf <= (others => '0');
                         refill_state <= REF_OFFER;
@@ -475,6 +487,7 @@ begin
                         refill_addr <= mshr_axi_req_addr;
                         refill_id <= mshr_axi_req_id;
                         refill_discard <= '0';
+                        refill_cancelled <= '0';
                         r_beat_cnt <= 0;
                         r_line_buf <= (others => '0');
                         refill_state <= REF_OFFER;
@@ -498,8 +511,13 @@ begin
                                     mshr_refill_done <= '1';
                                     mshr_refill_id <= refill_id;
                                 end if;
-                            elsif refill_is_store = '1' and flush = '0' and cold_state = COLD_REFILL then
-                                cold_fill_failed <= '1';
+                            elsif flush = '0' and refill_cancelled = '0' then
+                                if refill_is_store = '1' and cold_state = COLD_REFILL then
+                                    cold_fill_failed <= '1';
+                                elsif refill_is_store = '0' then
+                                    mshr_refill_failed <= '1';
+                                    mshr_refill_id <= refill_id;
+                                end if;
                             end if;
                             refill_state <= REF_PUBLISH;
                         elsif r_beat_cnt < 7 then
