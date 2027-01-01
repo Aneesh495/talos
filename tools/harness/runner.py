@@ -31,6 +31,7 @@ UNIT_TESTS = [
     {"name": "tb_talos_irq_csr", "description": "Physical BRAM software interrupt after serialized CSR write", "vhd": "sim/tb_talos_irq_csr.vhd", "category": "unit"},
     {"name": "tb_talos_access_fault", "description": "Physical BRAM architectural load/store access fault and resumed retirement", "vhd": "sim/tb_talos_access_fault.vhd", "category": "unit"},
     {"name": "tb_talos_load_alignment", "description": "Physical BRAM precise load alignment traps and aligned controls", "vhd": "sim/tb_talos_load_alignment.vhd", "category": "unit"},
+    {"name": "tb_talos_instruction_alignment", "description": "Physical BRAM taken instruction-address traps and aligned controls", "vhd": "sim/tb_talos_instruction_alignment.vhd", "category": "unit"},
     {"name": "tb_talos_memory", "description": "Physical BRAM store, dirty eviction and dependent reload", "vhd": "sim/tb_talos_memory.vhd", "category": "unit"},
     {"name": "tb_talos_xbar", "description": "SoC address ownership, ROM read burst and decode errors", "vhd": "sim/tb_talos_xbar.vhd", "category": "unit"},
     {"name": "tb_talos_bram", "description": "SoC BRAM burst ownership and synchronous readback", "vhd": "sim/tb_talos_bram.vhd", "category": "unit"},
@@ -155,7 +156,7 @@ def run_nvc_test(test, nvc, verbose=False):
     # Run simulation
     # The physical-memory fixture preloads seven independent data lines over
     # AXI, then has its own 2400-cycle retirement deadline inside simulation.
-    stop_time = "40us" if test["name"] in {"tb_talos_boot", "tb_talos_irq_boot", "tb_talos_irq_branch", "tb_talos_irq_csr", "tb_talos_load_alignment"} else ("30us" if test["name"] == "tb_talos_memory" else "10us")
+    stop_time = "40us" if test["name"] in {"tb_talos_boot", "tb_talos_irq_boot", "tb_talos_irq_branch", "tb_talos_irq_csr", "tb_talos_load_alignment", "tb_talos_instruction_alignment"} else ("30us" if test["name"] == "tb_talos_memory" else "10us")
     cmd_r = [*nvc, "-r", f"--stop-time={stop_time}", test["name"]]
     res_r = subprocess.run(cmd_r, capture_output=True, text=True)
     elapsed_ms = (time.time() - start_time) * 1000
