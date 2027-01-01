@@ -18,6 +18,7 @@ architecture sim of tb_talos_committed_ras is
     signal done : boolean := false;
     signal hint_seen : std_logic_vector(3 downto 0) := (others=>'0');
     signal depth_seen : natural := 0;
+    signal warmed_return_seen : boolean := false;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
     -- Nested x1/x5 calls; the same x5 return then executes from another caller.
@@ -60,6 +61,7 @@ begin
         assert done and hint_seen="1111" report "Physical call/return program did not retire and resolve" severity failure;
         for i in 0 to 10 loop tick; end loop;
         assert depth_seen=7 report "Expected boot pop and six application RAS actions" severity failure;
+        assert warmed_return_seen report "Repeated x5 return was never predicted to the new caller" severity failure;
         report "[PASS] tb_talos_committed_ras physical link hints and nested committed stack";
         stop;
     end process;
@@ -69,6 +71,7 @@ begin
         alias call_hint is << signal .tb_talos_committed_ras.cpu.u_front.resolve_is_call : std_logic >>;
         alias return_hint is << signal .tb_talos_committed_ras.cpu.u_front.resolve_is_return : std_logic >>;
         alias trap is << signal .tb_talos_committed_ras.cpu.trap_redir_val : std_logic >>;
+        alias actual_target is << signal .tb_talos_committed_ras.cpu.br_act_target : std_logic_vector(ADDR_WIDTH-1 downto 0) >>;
     begin
         if rising_edge(clk) and core_rst='1' then
             assert trap='0' report "Unexpected trap in return-stack fixture" severity failure;
@@ -88,6 +91,9 @@ begin
                     when x"80000020" =>
                         assert call_hint='0' and return_hint='1' report "x5 return hint missing" severity failure;
                         hint_seen(3)<='1';
+                        if actual_target=x"8000000C" and pkt.pred_taken='1' and pkt.pred_target=x"8000000C" then
+                            warmed_return_seen<=true;
+                        end if;
                     when others=>null;
                 end case;
             end if;
