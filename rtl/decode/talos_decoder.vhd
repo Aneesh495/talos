@@ -255,8 +255,15 @@ begin
 
                     case funct3 is
                         when FUNCT3_PRIV =>
-                            -- ECALL, EBREAK, MRET
+                            -- Only exact RV32 machine forms; malformed SYSTEM encodings are illegal.
                             pkt.use_imm := '0';
+                            pkt.has_dest := '0';
+                            pkt.rs1_arch := (others => '0');
+                            if rd /= "00000" or rs1 /= "00000" or
+                               (instr(31 downto 20) /= x"000" and instr(31 downto 20) /= x"001" and
+                                instr(31 downto 20) /= x"302") then
+                                pkt.illegal_op := '1';
+                            end if;
                         when FUNCT3_CSRRW | FUNCT3_CSRRS | FUNCT3_CSRRC =>
                             pkt.use_imm := '0';
                         when FUNCT3_CSRRWI | FUNCT3_CSRRSI | FUNCT3_CSRRCI =>
