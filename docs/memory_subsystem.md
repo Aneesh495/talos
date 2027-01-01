@@ -1,6 +1,6 @@
 # Talos Memory Subsystem: Architecture and Verification
 
-The memory hierarchy of the Talos processor is engineered to deliver high memory bandwidth and low effective load latency in the presence of dynamic out-of-order execution. The memory subsystem combines a split L1 cache architecture with a decoupled Load-Store Queue (LSQ), speculative store-to-load byte forwarding crossbar, memory disambiguation violation detection, an autonomous 4-entry Miss Status Holding Register (MSHR) controller, and an AXI4 system fabric.
+The memory hierarchy of the Talos processor is engineered to deliver high memory bandwidth and low effective load latency in the presence of dynamic out-of-order execution. The memory subsystem combines a split L1 cache architecture with a decoupled Load-Store Queue (LSQ), speculative store-to-load byte forwarding crossbar, memory disambiguation violation detection, a load-queue-sized Miss Status Holding Register (MSHR) target bank, and an AXI4 system fabric.
 
 ---
 
@@ -34,7 +34,7 @@ The memory hierarchy of the Talos processor is engineered to deliver high memory
                         Miss Evict |                 | Refill Response
                                    v                 |
                         +---------------------------------------+
-                        |      4-Entry MSHR Controller          |
+                        |      16-Target MSHR Bank               |
                         +---------------------------------------+
                                            |
                                AXI4 Master | 32-Byte Bursts
@@ -68,13 +68,17 @@ The bounded writeback storage is two 256-bit copies and associated addresses/con
 
 ## 5. Refill ownership and MSHR limits
 
-The four-entry MSHR structure holds line address, ROB identity, destination tag, word/byte offset and operation. The memory top captures one selected address and MSHR ID, holds the AR offer until accepted, assembles eight ordered accepted words and publishes the result to the matching MSHR, then waits for the cache installation edge. While a victim remains in either copied buffer or awaits its B response, the memory top does not start another read burst. A redirect drains a previously offered/accepted read without publishing it to a recycled MSHR slot.
+The integrated bank has one retained target per load-queue slot (16), each holding a line address, ROB identity, destination tag, word/byte offset and operation. A standalone MSHR defaults to four slots; the memory top instantiates it at the LQ bound and widens the internal slot ID accordingly. An allocated unresolved load cannot consume more than one target slot, and the LQ releases capacity only on a completion or flush. The integration asserts that a cache miss never arrives without a free slot. This is target capacity, **not** sixteen simultaneous bus transactions.
 
-This is a deliberately conservative refill/writeback boundary, not fully nonblocking dirty traffic. The MSHR's matching-line indication does not establish secondary-target tracking, and generalized overlapping load/store ordering is not verified. Read error and architectural recovery handling also need separate completion.
+Matching-line targets share the selected backing request and completed line, but independently serialize through the memory CDB. The memory top captures one aligned address and MSHR ID, holds AR until accepted, assembles eight ordered accepted words, and publishes the matching cohort before cache installation. A warm cache hit can stall the cohort without losing its tag or selected word. While a dirty victim is pending or awaiting B, a new read cannot start.
+
+A non-OKAY RRESP on any beat or malformed terminal beat count invalidates the entire backing response. Every retained target receives a load access-fault receipt (cause 5), with its original ROB and destination identity and no cache line installed. A separate cancellation flag distinguishes a redirected read from a failed current read: a previously exposed request drains through RLAST even after flush, but cannot publish a fault or a line into a recycled slot. A new correctly formed read can retry the line after the fault cohort drains.
+
+These are bounded memory-subsystem guarantees, not fully nonblocking dirty traffic, arbitrary missing-RLAST recovery, general memory ordering, or full architectural exception conformance.
 
 ## 6. Native acceptance
 
-Run `python3 tools/harness/runner.py --suite=unit --filter=tb_talos_writeback` and `python3 tools/harness/runner.py --suite=unit --filter=tb_talos_dcache` after installing the pinned NVC toolchain. The memory-top fixture loads four congruent lines, commits a known word, causes an eviction, and checks every accepted word against distinct literal data, independent AW-first and W-first stalls, WLAST, response completion, redirect behavior and a retained fault. The cache fixture also checks congruent residency and a simultaneous committed store copied into a stalled victim. These are subsystem tests. The existing core retirement fixture remains separate; the internal SoC crossbar's complete dirty-burst behavior, external memory integration and system-wide error recovery are not established.
+Run `python3 tools/harness/runner.py --suite=unit --filter=tb_talos_writeback` and `python3 tools/harness/runner.py --suite=unit --filter=tb_talos_dcache` after installing the pinned NVC toolchain. The memory-top fixture loads four congruent lines, commits a known word, causes an eviction, and checks every accepted word against distinct literal data, independent AW-first and W-first stalls, WLAST, response completion, redirect behavior and a retained fault. The cache fixture also checks congruent residency and a simultaneous committed store copied into a stalled victim. The same fixture stalls the first AR while issuing all sixteen distinct cold loads, then checks every ROB/tag/data receipt, backpressure and no duplicate requests. It exercises three coalesced targets under intermediate RRESP failure and early RLAST, verifies cold retry, and checks a failed old response after redirect and identity reuse. These are subsystem tests. The existing core retirement fixture remains separate; the internal SoC crossbar's complete dirty-burst behavior, external memory integration and system-wide error recovery are not established.
 
 ---
 
