@@ -153,11 +153,18 @@ def run_nvc_test(test, nvc, verbose=False):
     output = (res_r.stdout + "\n" + res_r.stderr).strip()
     pass_marker = f"[PASS] {test['name']} "
     if res_r.returncode == 0 and pass_marker in output and "ERROR" not in output.upper():
+        summary = ""
+        if test["name"] == "tb_talos_core":
+            summary = "\n".join(line for line in output.splitlines() if "Retired x" in line)
+        elif test["name"] == "tb_talos_boot":
+            summary = "\n".join(line for line in output.splitlines() if "Boot " in line or pass_marker in line)
+        elif test["name"] in {"tb_talos_writeback", "tb_talos_bram", "tb_talos_xbar", "tb_talos_icache"}:
+            summary = "\n".join(line for line in output.splitlines() if pass_marker in line)
         return {
             "name": test["name"],
             "status": "PASS",
             "time_ms": elapsed_ms,
-            "message": output if verbose else ("\n".join(line for line in output.splitlines() if "Retired x" in line) if test["name"] == "tb_talos_core" else ("\n".join(line for line in output.splitlines() if pass_marker in line) if test["name"] in {"tb_talos_writeback", "tb_talos_bram", "tb_talos_xbar"} else ""))
+            "message": output if verbose else summary
         }
     else:
         return {

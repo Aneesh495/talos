@@ -109,3 +109,23 @@ A read has an issue edge (synchronous memory access), a capture edge, and a stab
 The crossbar has separate one-outstanding read and write state machines. Each accepted address owns its route until the terminal response is accepted. RAM transfers preserve the full AXI channels; changing the input address after acceptance cannot send W, B or R to another slave. At the boot ROM, an aligned incrementing burst inside its 64-byte window is decomposed into individual AXI-Lite reads and reassembled with the original ID and exact remaining-beat count. The reset words are LUI x1,0x80000 and JALR x0,x1,0, targeting the BRAM base without a PC-relative offset. The native crossbar test checks the actual ROM words, not core retirement of the bootstrap.
 
 The timer and UART bridge supports only aligned single full-word transactions; the existing endpoints do not implement independent general-purpose AXI-Lite ownership or partial write masks. The bridge buffers the upstream write data and issues it together with the retained address; unsupported requests return SLVERR, unmapped addresses and ROM writes return DECERR. The timer is mapped at `0x11000000`, the UART at `0x10000000`, each occupying 16 bytes, while the BRAM enforces its own window. Error reads return the requested number of zero-data beats with the original ID. No full AXI4 compliance, cacheable MMIO semantics or end-to-end exception handling is claimed.
+
+### Instruction refill ownership across redirects
+
+An instruction-cache miss retains the original set, tag, selected way and
+aligned AR address. The address offer cannot be withdrawn once presented;
+while a redirect invalidates visible lines, any offered or accepted refill
+must still drain through its final RLAST handshake. A poisoned refill is
+never installed under the new fetch address. The controller also rejects
+failed response codes and early/missing final markers, draining an
+oversized response without indexing beyond the eight-word buffer. Only an
+unpoisoned accepted eighth word with RLAST can enter the installation state.
+A later redirect discards that installation as well.
+
+The native direct fixture stalls AR, redirects before and during the burst,
+changes the live fetch address while data is outstanding, and verifies
+exact subsequent words and malformed/failed transfers. The integrated boot
+fixture exercises an actual outstanding ROM refill during the jump to
+physical BRAM, rather than a simulated zero-latency instruction source.
+This is not a guarantee of forward progress if an external slave never
+supplies its terminal response, nor a complete architectural bus fault trap.

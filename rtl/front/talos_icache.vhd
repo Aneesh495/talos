@@ -77,6 +77,9 @@ architecture rtl of talos_icache is
     signal refill_line : line_t := (others => (others => '0'));
     signal beat_count  : integer range 0 to 7 := 0;
     signal victim_way  : integer range 0 to 1 := 0;
+    signal refill_idx  : integer range 0 to SETS-1 := 0;
+    signal refill_tag  : std_logic_vector(TAG_BITS-1 downto 0) := (others => '0');
+    signal discard_refill : std_logic := '0';
 
     -- Address decomposition
     signal req_idx    : integer range 0 to SETS-1;
@@ -135,7 +138,8 @@ begin
     m_axi_arsize  <= "010"; -- 4 bytes per beat
     m_axi_arburst <= AXI4_BURST_INCR;
 
-    -- Cache Refill Controller FSM
+    -- Cache Refill Controller FSM. An offered address and its response
+    -- remain owned until the final accepted beat, even after a redirect.
     process(clk, rst_n)
     begin
         if rst_n = '0' then
@@ -148,72 +152,79 @@ begin
             m_axi_araddr  <= (others => '0');
             beat_count    <= 0;
             victim_way    <= 0;
+            refill_idx    <= 0;
+            refill_tag    <= (others => '0');
+            discard_refill <= '0';
         elsif rising_edge(clk) then
-            if flush = '1' then
-                val_way0  <= (others => '0');
-                val_way1  <= (others => '0');
-                state_reg <= ST_IDLE;
-            else
-                case state_reg is
-                    when ST_IDLE =>
-                        m_axi_arvalid <= '0';
-                        m_axi_rready  <= '0';
-                        beat_count    <= 0;
-
-                        if fetch_req = '1' and cache_hit = '0' then
-                            -- Cache Miss: Trigger line refill
-                            m_axi_araddr  <= fetch_addr(ADDR_WIDTH-1 downto 5) & "00000";
-                            m_axi_arvalid <= '1';
-                            if plru_bits(req_idx) = '0' then
-                                victim_way <= 0;
-                            else
-                                victim_way <= 1;
-                            end if;
-                            state_reg <= ST_REFILL_ADDR;
-                        elsif fetch_req = '1' and cache_hit = '1' then
-                            -- Update PLRU on hit
-                            if hit_way0 = '1' then
-                                plru_bits(req_idx) <= '1';
-                            else
-                                plru_bits(req_idx) <= '0';
-                            end if;
-                        end if;
-
-                    when ST_REFILL_ADDR =>
-                        if m_axi_arready = '1' then
-                            m_axi_arvalid <= '0';
-                            m_axi_rready  <= '1';
-                            state_reg     <= ST_REFILL_DATA;
-                        end if;
-
-                    when ST_REFILL_DATA =>
-                        if m_axi_rvalid = '1' then
-                            refill_line(beat_count) <= m_axi_rdata;
-                            if beat_count = 7 or m_axi_rlast = '1' then
-                                m_axi_rready <= '0';
-                                state_reg    <= ST_REFILL_DONE;
-                            else
-                                beat_count <= beat_count + 1;
-                            end if;
-                        end if;
-
-                    when ST_REFILL_DONE =>
-                        -- Write refilled line into cache
-                        if victim_way = 0 then
-                            data_way0(req_idx) <= refill_line;
-                            tag_way0(req_idx)  <= req_tag;
-                            val_way0(req_idx)  <= '1';
-                            plru_bits(req_idx) <= '1';
-                        else
-                            data_way1(req_idx) <= refill_line;
-                            tag_way1(req_idx)  <= req_tag;
-                            val_way1(req_idx)  <= '1';
-                            plru_bits(req_idx) <= '0';
-                        end if;
-                        state_reg <= ST_IDLE;
-
-                end case;
+            if flush='1' then
+                val_way0 <= (others => '0');
+                val_way1 <= (others => '0');
+                discard_refill <= '1';
             end if;
+            case state_reg is
+                when ST_IDLE =>
+                    m_axi_arvalid <= '0';
+                    m_axi_rready <= '0';
+                    beat_count <= 0;
+                    discard_refill <= '0';
+                    if flush='0' and fetch_req='1' then
+                        if cache_hit='0' then
+                            m_axi_araddr <= fetch_addr(ADDR_WIDTH-1 downto 5) & "00000";
+                            m_axi_arvalid <= '1';
+                            refill_idx <= req_idx;
+                            refill_tag <= req_tag;
+                            if plru_bits(req_idx)='0' then victim_way<=0;
+                            else victim_way<=1; end if;
+                            state_reg <= ST_REFILL_ADDR;
+                        elsif hit_way0='1' then plru_bits(req_idx)<='1';
+                        else plru_bits(req_idx)<='0'; end if;
+                    end if;
+                when ST_REFILL_ADDR =>
+                    -- Do not withdraw a previously offered AR on flush:
+                    -- the arbiter may already hold its address.
+                    if m_axi_arready='1' then
+                        m_axi_arvalid <= '0';
+                        m_axi_rready <= '1';
+                        state_reg <= ST_REFILL_DATA;
+                    end if;
+                when ST_REFILL_DATA =>
+                    if m_axi_rvalid='1' then
+                        if m_axi_rresp/=AXI4_RESP_OKAY then discard_refill<='1'; end if;
+                        if discard_refill='0' and flush='0' and m_axi_rresp=AXI4_RESP_OKAY then
+                            refill_line(beat_count) <= m_axi_rdata;
+                        end if;
+                        if m_axi_rlast='1' then
+                            m_axi_rready <= '0';
+                            if beat_count=7 and discard_refill='0' and flush='0'
+                               and m_axi_rresp=AXI4_RESP_OKAY then
+                                state_reg <= ST_REFILL_DONE;
+                            else
+                                discard_refill <= '1';
+                                state_reg <= ST_IDLE;
+                            end if;
+                        elsif beat_count=7 then
+                            -- Late/missing RLAST: drain, but never install.
+                            discard_refill <= '1';
+                        else
+                            beat_count <= beat_count+1;
+                        end if;
+                    end if;
+                when ST_REFILL_DONE =>
+                    if flush='0' and discard_refill='0' then
+                        if victim_way=0 then
+                            data_way0(refill_idx)<=refill_line;
+                            tag_way0(refill_idx)<=refill_tag;
+                            val_way0(refill_idx)<='1';
+                            plru_bits(refill_idx)<='1';
+                        else
+                            data_way1(refill_idx)<=refill_line;
+                            tag_way1(refill_idx)<=refill_tag;
+                            val_way1(refill_idx)<='1';
+                            plru_bits(refill_idx)<='0';
+                        end if;
+                    end if;
+                    state_reg <= ST_IDLE;
+            end case;
         end if;
     end process;
 
