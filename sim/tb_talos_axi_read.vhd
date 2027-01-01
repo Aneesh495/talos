@@ -12,7 +12,8 @@ architecture sim of tb_talos_axi_read is
     signal iaddr, daddr : std_logic_vector(ADDR_WIDTH-1 downto 0) := (others => '0');
     signal iv, dv, ir, dr, irv, drv, ilast, dlast, irdy, drdy : std_logic := '0';
     signal idata, ddata : std_logic_vector(DATA_WIDTH-1 downto 0);
-    signal iresp, dresp : std_logic_vector(1 downto 0);
+    signal iresp, dresp, dbresp : std_logic_vector(1 downto 0);
+    signal dbvalid, dbready : std_logic := '0';
     signal m : axi4_m2s_t;
     signal s : axi4_s2m_t := AXI4_S2M_INIT;
 begin
@@ -32,7 +33,7 @@ begin
         dcache_awvalid => '0', dcache_awready => open,
         dcache_wdata => (others => '0'), dcache_wstrb => (others => '0'),
         dcache_wlast => '0', dcache_wvalid => '0', dcache_wready => open,
-        dcache_bvalid => open, dcache_bready => '0',
+        dcache_bvalid => dbvalid, dcache_bresp => dbresp, dcache_bready => dbready,
         m_axi_m2s => m, m_axi_s2m => s
     );
     process
@@ -92,6 +93,16 @@ begin
             report "single-beat data response not delivered" severity failure;
         tick; s.rvalid <= '0'; drdy <= '0'; tick;
         assert irv = '0' and drv = '0' report "spurious response after accepted last beat" severity failure;
+        -- The write response (including its error code) reaches the owner
+        -- without inventing a ready handshake while the owner is stalled.
+        s.bvalid <= '1'; s.bresp <= AXI4_RESP_SLVERR;
+        wait for 1 ns;
+        assert dbvalid='1' and dbresp=AXI4_RESP_SLVERR and m.bready='0'
+            report "Write response error lost at AXI master" severity failure;
+        tick; dbready <= '1'; wait for 1 ns;
+        assert m.bready='1' and dbvalid='1' and dbresp=AXI4_RESP_SLVERR severity failure;
+        tick; s.bvalid<='0'; dbready<='0'; tick;
+        assert dbvalid='0' severity failure;
         report "[PASS] tb_talos_axi_read address stability and bidirectional backpressure";
         stop;
     end process;
