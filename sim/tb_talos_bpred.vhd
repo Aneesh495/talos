@@ -150,6 +150,48 @@ begin
         ras_pop_val <= '0';
         wait until rising_edge(clk);
 
+        -- The physical 16-entry stack must distinguish full from empty.
+        for i in 0 to 15 loop
+            ras_push_val <= '1';
+            ras_push_addr <= std_logic_vector(to_unsigned(16#1000# + 4*i, 32));
+            wait until rising_edge(clk); wait for 1 ns;
+        end loop;
+        ras_push_val <= '0';
+        assert ras_pop_val_out='1' and ras_pop_addr=x"0000103C"
+            report "16-entry RAS became empty or lost its newest return" severity failure;
+        for i in 15 downto 0 loop
+            assert ras_pop_val_out='1' and ras_pop_addr=std_logic_vector(to_unsigned(16#1000# + 4*i,32))
+                report "RAS full-depth LIFO order mismatch" severity failure;
+            ras_pop_val <= '1';
+            wait until rising_edge(clk); wait for 1 ns;
+        end loop;
+        ras_pop_val <= '0';
+        assert ras_pop_val_out='0' report "RAS did not empty after 16 pops" severity failure;
+
+        -- A coroutine-style pop/push on an empty stack still pushes the link.
+        ras_pop_val <= '1'; ras_push_val <= '1'; ras_push_addr<=x"00002004";
+        wait until rising_edge(clk); wait for 1 ns;
+        ras_pop_val <= '0'; ras_push_val <= '0';
+        assert ras_pop_val_out='1' and ras_pop_addr=x"00002004"
+            report "Simultaneous empty pop/push dropped the return link" severity failure;
+        ras_pop_val <= '1'; wait until rising_edge(clk); wait for 1 ns; ras_pop_val<='0';
+
+        -- Overflow retains the most recent 16 return addresses.
+        for i in 0 to 16 loop
+            ras_push_val <= '1';
+            ras_push_addr <= std_logic_vector(to_unsigned(16#3000# + 4*i,32));
+            wait until rising_edge(clk); wait for 1 ns;
+        end loop;
+        ras_push_val <= '0';
+        for i in 16 downto 1 loop
+            assert ras_pop_val_out='1' and ras_pop_addr=std_logic_vector(to_unsigned(16#3000# + 4*i,32))
+                report "RAS overflow did not retain the most recent 16 links" severity failure;
+            ras_pop_val <= '1';
+            wait until rising_edge(clk); wait for 1 ns;
+        end loop;
+        ras_pop_val <= '0';
+        assert ras_pop_val_out='0' report "RAS overflow recovery left phantom links" severity failure;
+
         -- 3. Test Gshare Resolution
         gshare_resolve_val <= '1';
         gshare_resolve_pc  <= x"80000200";
