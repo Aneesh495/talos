@@ -57,8 +57,18 @@ begin
         stop;
     end process;
     process(clk)
+        alias issue is << signal .tb_talos_boot.cpu.rs_alu_iss_val0 : std_logic >>;
+        alias pkt is << signal .tb_talos_boot.cpu.rs_alu_iss_pkt0 : rename_pkt_t >>;
+        alias src is << signal .tb_talos_boot.cpu.prf_rdata0 : std_logic_vector(XLEN-1 downto 0) >>;
+        alias redirect is << signal .tb_talos_boot.cpu.br_mispred_val : std_logic >>;
+        alias target is << signal .tb_talos_boot.cpu.br_mispred_pc : std_logic_vector(ADDR_WIDTH-1 downto 0) >>;
     begin
         if rising_edge(clk) and core_rst='1' then
+            if issue='1' and (pkt.is_branch='1' or pkt.is_jump='1') then
+                report "Boot branch issued at " & to_hstring(pkt.pc) & " source " & to_hstring(src);
+            end if;
+            if redirect='1' then report "Boot redirect " & to_hstring(target); end if;
+            if core_m.arvalid='1' and core_s.arready='1' then report "Boot AR " & to_hstring(core_m.araddr); end if;
             if core_m.arvalid='1' and core_s.arready='1' and core_m.araddr=x"80000000" then
                 assert core_m.arlen=x"07" severity failure;
                 boot_fetch<=true;
