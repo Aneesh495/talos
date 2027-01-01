@@ -67,15 +67,15 @@ begin
         variable entries : stack_array_t;
         variable count : natural range 0 to DEPTH;
         procedure apply_update(variable memory : inout stack_array_t;
-                               variable depth : inout natural;
+                               variable used_count : inout natural;
                                action : ras_update_t) is
         begin
             -- Pop precedes push, including a coroutine replacement.
-            if action.pop='1' and depth>0 then depth:=depth-1; end if;
+            if action.pop='1' and used_count>0 then used_count:=used_count-1; end if;
             if action.push='1' then
-                if depth<DEPTH then
-                    memory(depth):=action.link;
-                    depth:=depth+1;
+                if used_count<DEPTH then
+                    memory(used_count):=action.link;
+                    used_count:=used_count+1;
                 else
                     for i in 0 to DEPTH-2 loop memory(i):=memory(i+1); end loop;
                     memory(DEPTH-1):=action.link;
