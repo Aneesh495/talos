@@ -129,3 +129,20 @@ The twelve nonzero architectural writes include the handler and the
 three dependent target results 3, 4 and 5; wrong-path writes to x29/x30
 must never occur. This independently checks the machine external source
 and resolved-target boundary, not all possible interrupt coincidences.
+
+
+### Physical software interrupt during isolated CSR execution
+
+The third independent BRAM image enables MSIE and machine MIE, then
+executes CSRRW to mscratch with value 0x35. The test drives the software
+interrupt while the actual CSR write strobe is active, observes the
+pending ownership guard, and checks a single bank write before the
+handler redirect. The handler records mcause 0x80000003, mepc 0x8000001c
+(the instruction after CSRRW), and zero mtval; MRET returns to that exact
+address. The committed old CSR value is zero, the resumed CSR read
+returns 0x35, and the subsequent dependent instruction returns 0x36.
+All eleven nonzero register retirements are compared with the literal
+program. This physical software-source test isolates the CSR ownership
+boundary in addition to the existing timer/store and external/branch
+cases; it does not establish complete machine interrupt or privilege
+conformance.

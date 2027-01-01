@@ -28,6 +28,7 @@ UNIT_TESTS = [
     {"name": "tb_talos_irq", "description": "Machine interrupt qualification and cause encoding", "vhd": "sim/tb_talos_irq.vhd", "category": "unit"},
     {"name": "tb_talos_irq_boot", "description": "Physical BRAM timer interrupt and committed store boundary", "vhd": "sim/tb_talos_irq_boot.vhd", "category": "unit"},
     {"name": "tb_talos_irq_branch", "description": "Physical BRAM external interrupt after taken-branch recovery", "vhd": "sim/tb_talos_irq_branch.vhd", "category": "unit"},
+    {"name": "tb_talos_irq_csr", "description": "Physical BRAM software interrupt after serialized CSR write", "vhd": "sim/tb_talos_irq_csr.vhd", "category": "unit"},
     {"name": "tb_talos_memory", "description": "Physical BRAM store, dirty eviction and dependent reload", "vhd": "sim/tb_talos_memory.vhd", "category": "unit"},
     {"name": "tb_talos_xbar", "description": "SoC address ownership, ROM read burst and decode errors", "vhd": "sim/tb_talos_xbar.vhd", "category": "unit"},
     {"name": "tb_talos_bram", "description": "SoC BRAM burst ownership and synchronous readback", "vhd": "sim/tb_talos_bram.vhd", "category": "unit"},
@@ -152,7 +153,7 @@ def run_nvc_test(test, nvc, verbose=False):
     # Run simulation
     # The physical-memory fixture preloads seven independent data lines over
     # AXI, then has its own 2400-cycle retirement deadline inside simulation.
-    stop_time = "40us" if test["name"] in {"tb_talos_boot", "tb_talos_irq_boot", "tb_talos_irq_branch"} else ("30us" if test["name"] == "tb_talos_memory" else "10us")
+    stop_time = "40us" if test["name"] in {"tb_talos_boot", "tb_talos_irq_boot", "tb_talos_irq_branch", "tb_talos_irq_csr"} else ("30us" if test["name"] == "tb_talos_memory" else "10us")
     cmd_r = [*nvc, "-r", f"--stop-time={stop_time}", test["name"]]
     res_r = subprocess.run(cmd_r, capture_output=True, text=True)
     elapsed_ms = (time.time() - start_time) * 1000
@@ -165,7 +166,7 @@ def run_nvc_test(test, nvc, verbose=False):
             summary = "\n".join(line for line in output.splitlines() if "Retired x" in line)
         elif test["name"] == "tb_talos_boot":
             summary = "\n".join(line for line in output.splitlines() if "Boot " in line or pass_marker in line)
-        elif test["name"] in {"tb_talos_irq_boot", "tb_talos_irq_branch"}:
+        elif test["name"] in {"tb_talos_irq_boot", "tb_talos_irq_branch", "tb_talos_irq_csr"}:
             summary = "\n".join(line for line in output.splitlines() if "Physical IRQ" in line or pass_marker in line)
         elif test["name"] == "tb_talos_memory":
             summary = "\n".join(line for line in output.splitlines() if "Memory retired" in line or "Physical " in line or pass_marker in line)
