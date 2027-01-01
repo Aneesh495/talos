@@ -143,12 +143,13 @@ architecture rtl of talos_mem_top is
     signal dcache_miss_op     : mem_op_t;
 
     -- MSHR signals
+    signal mshr_targets_full  : std_logic;
     signal mshr_axi_req_val   : std_logic;
     signal mshr_axi_req_addr  : std_logic_vector(ADDR_WIDTH-1 downto 0);
-    signal mshr_axi_req_id    : std_logic_vector(1 downto 0);
+    signal mshr_axi_req_id    : std_logic_vector(LQ_INDEX_BITS-1 downto 0);
 
     signal mshr_refill_done   : std_logic;
-    signal mshr_refill_id     : std_logic_vector(1 downto 0);
+    signal mshr_refill_id     : std_logic_vector(LQ_INDEX_BITS-1 downto 0);
     signal mshr_refill_data   : std_logic_vector(255 downto 0);
 
     signal mshr_cdb_val       : std_logic;
@@ -171,7 +172,7 @@ architecture rtl of talos_mem_top is
     type refill_state_t is (REF_IDLE, REF_OFFER, REF_DATA, REF_PUBLISH, REF_INSTALL);
     signal refill_state       : refill_state_t := REF_IDLE;
     signal refill_addr        : std_logic_vector(ADDR_WIDTH-1 downto 0);
-    signal refill_id          : std_logic_vector(1 downto 0);
+    signal refill_id          : std_logic_vector(LQ_INDEX_BITS-1 downto 0);
     signal refill_discard     : std_logic;
     signal mshr_offer_ready   : std_logic;
     signal cache_refill_ready : std_logic;
@@ -333,7 +334,12 @@ begin
         );
 
     -- 3. Miss Status Holding Register (MSHR) Controller
+    -- One retained target per allocated load. The backing AXI read is
+    -- still serialized, so target capacity does not imply sixteen
+    -- simultaneously outstanding line transactions. The LSQ bounds
+    -- the number of possible unresolved target identities.
     u_mshr : entity work.talos_mshr
+        generic map (DEPTH => LQ_DEPTH, INDEX_BITS => LQ_INDEX_BITS)
         port map (
             clk             => clk,
             rst_n           => rst_n,
@@ -343,7 +349,7 @@ begin
             alloc_rob_idx   => dcache_miss_rob,
             alloc_rd_phys   => dcache_miss_tag,
             alloc_op        => dcache_miss_op,
-            mshr_full       => open,
+            mshr_full       => mshr_targets_full,
             mshr_merged     => open,
             alloc_idx_out   => open,
             axi_req_val     => mshr_axi_req_val,
@@ -362,6 +368,14 @@ begin
             cache_wr_addr   => mshr_cache_wr_addr,
             cache_wr_data   => mshr_cache_wr_data
         );
+
+    process(clk)
+    begin
+        if rising_edge(clk) and rst_n = '1' and flush = '0' then
+            assert not (dcache_miss_val = '1' and mshr_targets_full = '1')
+                report "Allocated load escaped bounded MSHR target capacity" severity failure;
+        end if;
+    end process;
 
     mshr_cdb_ready <= not (store_fault_val or lsq_fwd_val or dcache_hit_val or flush);
 
