@@ -129,3 +129,25 @@ fixture exercises an actual outstanding ROM refill during the jump to
 physical BRAM, rather than a simulated zero-latency instruction source.
 This is not a guarantee of forward progress if an external slave never
 supplies its terminal response, nor a complete architectural bus fault trap.
+
+### Precise retirement redirect recovery
+
+The integrated core generates branch redirection at ROB retirement, when
+all older instructions and the redirecting instruction are architectural.
+A snapshot captured before the decoded branch bundle therefore cannot be
+used directly: it may omit an older lane's destination, a completed value,
+or the jump's own link destination. The core selects retirement recovery,
+which reconstructs the speculative RAT from the committed RAT plus valid
+same-edge retirement writes in lane order. Exactly the mapped physical tags
+(including zero) are ready and unavailable for allocation; all other tags
+are free. The separate checkpoint mechanism remains available to standalone
+speculative recovery, but is not consumed by this retirement-only mode.
+No-destination ROB entries carry zero destination tags and cannot free or
+remap registers. ALU instructions with destination zero still broadcast a
+completion to the ROB; the physical register file ignores tag zero.
+
+The physical boot test checks the actual ROM jump and instruction fetch
+through the crossbar and BRAM, then an ADDI that uses the already committed
+boot register, a destination-zero NOP, and a dependent arithmetic result.
+This is scoped retirement redirect and integer completion evidence, not a
+claim of speculative early branch recovery or full CSR/exception handling.

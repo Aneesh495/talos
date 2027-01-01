@@ -17,9 +17,9 @@ architecture sim of tb_talos_boot is
     signal rom_s : axil_s2m_t;
     signal boot_fetch, done : boolean := false;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
-    constant program : words_t := (x"00500113", x"00700193", x"00310233",
-        x"00000013", x"00000013", x"00000013", x"00000013", x"00000013");
-    constant expected : words_t := (x"80000000", x"00000005", x"00000007", x"0000000C");
+    constant program : words_t := (x"00508113", x"00000013", x"00700193", x"00310233",
+        x"00000013", x"00000013", x"00000013", x"00000013");
+    constant expected : words_t := (x"80000000", x"80000005", x"00000007", x"8000000C");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -91,7 +91,7 @@ begin
         begin
             if valid='1' and unsigned(arch)/=0 and n<expected'length then
                 dest:=to_integer(unsigned(arch)); tag:=to_integer(unsigned(phys));
-                assert dest=n+1 and written(tag) report "Unexpected boot retirement register" severity failure;
+                assert dest=n+1 and written(tag) report "Unexpected boot retirement register x" & integer'image(dest) & " tag " & integer'image(tag) & " expected x" & integer'image(n+1) severity failure;
                 assert values(tag)=expected(n)
                     report "Boot retirement x" & integer'image(dest) & " got " & to_hstring(values(tag))
                          & " expected " & to_hstring(expected(n)) severity failure;

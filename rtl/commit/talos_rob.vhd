@@ -229,9 +229,15 @@ begin
                     next_rob(cur_tail).valid        := '1';
                     next_rob(cur_tail).complete     := '0';
                     next_rob(cur_tail).pc           := alloc_pc0;
-                    next_rob(cur_tail).rd_arch      := alloc_rd_arch0;
-                    next_rob(cur_tail).rd_phys      := alloc_rd_phys0;
-                    next_rob(cur_tail).old_rd_phys  := alloc_old_phys0;
+                    if alloc_has_dest0='1' then
+                        next_rob(cur_tail).rd_arch := alloc_rd_arch0;
+                        next_rob(cur_tail).rd_phys := alloc_rd_phys0;
+                        next_rob(cur_tail).old_rd_phys := alloc_old_phys0;
+                    else
+                        next_rob(cur_tail).rd_arch := (others=>'0');
+                        next_rob(cur_tail).rd_phys := (others=>'0');
+                        next_rob(cur_tail).old_rd_phys := (others=>'0');
+                    end if;
                     next_rob(cur_tail).has_dest     := alloc_has_dest0;
                     next_rob(cur_tail).is_store     := alloc_is_store0;
                     next_rob(cur_tail).is_branch    := alloc_is_branch0;
@@ -246,9 +252,15 @@ begin
                     next_rob(cur_tail).valid        := '1';
                     next_rob(cur_tail).complete     := '0';
                     next_rob(cur_tail).pc           := alloc_pc1;
-                    next_rob(cur_tail).rd_arch      := alloc_rd_arch1;
-                    next_rob(cur_tail).rd_phys      := alloc_rd_phys1;
-                    next_rob(cur_tail).old_rd_phys  := alloc_old_phys1;
+                    if alloc_has_dest1='1' then
+                        next_rob(cur_tail).rd_arch := alloc_rd_arch1;
+                        next_rob(cur_tail).rd_phys := alloc_rd_phys1;
+                        next_rob(cur_tail).old_rd_phys := alloc_old_phys1;
+                    else
+                        next_rob(cur_tail).rd_arch := (others=>'0');
+                        next_rob(cur_tail).rd_phys := (others=>'0');
+                        next_rob(cur_tail).old_rd_phys := (others=>'0');
+                    end if;
                     next_rob(cur_tail).has_dest     := alloc_has_dest1;
                     next_rob(cur_tail).is_store     := alloc_is_store1;
                     next_rob(cur_tail).is_branch    := alloc_is_branch1;

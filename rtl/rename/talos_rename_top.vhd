@@ -32,6 +32,7 @@ entity talos_rename_top is
         -- Branch Misprediction Recovery (Rollback)
         rollback_valid      : in  std_logic;
         rollback_id         : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
+        retire_recovery_mode : in std_logic := '0';
 
         -- In-Order Retirement Free & cRAT Updates (from ROB)
         commit_val0         : in  std_logic;
@@ -90,6 +91,12 @@ architecture rtl of talos_rename_top is
     signal rb_ready_mask    : std_logic_vector(PHYS_REG_COUNT-1 downto 0);
     signal rb_free_mask     : std_logic_vector(PHYS_REG_COUNT-1 downto 0);
 
+    -- Precise retirement recovery is distinct from speculative checkpoint restore.
+    signal precise_rat : std_logic_vector(ARCH_REG_COUNT*PHYS_REG_BITS-1 downto 0);
+    signal precise_ready, precise_free : std_logic_vector(PHYS_REG_COUNT-1 downto 0);
+    signal restore_rat : std_logic_vector(ARCH_REG_COUNT*PHYS_REG_BITS-1 downto 0);
+    signal restore_ready, restore_free : std_logic_vector(PHYS_REG_COUNT-1 downto 0);
+
     -- cRAT signals
     signal crat_table       : std_logic_vector(ARCH_REG_COUNT*PHYS_REG_BITS-1 downto 0);
 
@@ -103,9 +110,40 @@ begin
     alloc_req1 <= decode_bundle(1).valid and decode_bundle(1).has_dest and not stall;
 
     -- Checkpoint allocation: either instruction in the bundle is a branch
-    ckpt_alloc_req <= (decode_bundle(0).is_branch or decode_bundle(1).is_branch) and not stall;
+    ckpt_alloc_req <= (decode_bundle(0).is_branch or decode_bundle(1).is_branch) and not stall and not retire_recovery_mode;
 
     rename_ready <= fl_alloc_ready and (ckpt_ready or not ckpt_alloc_req);
+
+    -- A redirect generated at retirement invalidates every younger entry,
+    -- so rebuild from the committed map including commits on this edge.
+    -- In particular, a jump's own link destination must survive recovery.
+    process(all)
+        variable table : std_logic_vector(ARCH_REG_COUNT*PHYS_REG_BITS-1 downto 0);
+        variable live : std_logic_vector(PHYS_REG_COUNT-1 downto 0);
+        variable arch, tag : natural;
+    begin
+        table := crat_table;
+        if commit_val0='1' and unsigned(commit_rd_arch0)/=0 then
+            arch := to_integer(unsigned(commit_rd_arch0));
+            table((arch+1)*PHYS_REG_BITS-1 downto arch*PHYS_REG_BITS) := commit_rd_phys0;
+        end if;
+        if commit_val1='1' and unsigned(commit_rd_arch1)/=0 then
+            arch := to_integer(unsigned(commit_rd_arch1));
+            table((arch+1)*PHYS_REG_BITS-1 downto arch*PHYS_REG_BITS) := commit_rd_phys1;
+        end if;
+        live := (others=>'0');
+        live(0) := '1';
+        for i in 0 to ARCH_REG_COUNT-1 loop
+            tag := to_integer(unsigned(table((i+1)*PHYS_REG_BITS-1 downto i*PHYS_REG_BITS)));
+            live(tag) := '1';
+        end loop;
+        precise_rat <= table;
+        precise_ready <= live;
+        precise_free <= not live;
+    end process;
+    restore_rat <= precise_rat when retire_recovery_mode='1' else rb_rat_table;
+    restore_ready <= precise_ready when retire_recovery_mode='1' else rb_ready_mask;
+    restore_free <= precise_free when retire_recovery_mode='1' else rb_free_mask;
 
     -- 1. Free List
     u_free_list : entity work.talos_free_list
@@ -122,7 +160,7 @@ begin
             commit_free_val1 => commit_val1,
             commit_free_tag1 => commit_old_phys1,
             restore_valid    => rollback_valid,
-            restore_mask     => rb_free_mask,
+            restore_mask     => restore_free,
             current_mask     => fl_current_mask
         );
 
@@ -155,8 +193,8 @@ begin
             old_rd_phys1       => old_rd_phys1,
             cdb_bus            => cdb_bus,
             restore_valid      => rollback_valid,
-            restore_rat_table  => rb_rat_table,
-            restore_ready_mask => rb_ready_mask,
+            restore_rat_table  => restore_rat,
+            restore_ready_mask => restore_ready,
             current_rat_table  => current_rat,
             current_ready_mask => current_ready
         );
@@ -168,7 +206,7 @@ begin
         port map (
             clk                => clk,
             rst_n              => rst_n,
-            flush              => flush,
+            flush              => flush or (rollback_valid and retire_recovery_mode),
             alloc_req          => ckpt_alloc_req,
             alloc_rat_table    => current_rat,
             alloc_ready_mask   => current_ready,
@@ -177,9 +215,9 @@ begin
             alloc_tos          => current_tos,
             alloc_id           => ckpt_alloc_id,
             alloc_ready        => ckpt_ready,
-            release_req        => commit_is_branch0 or commit_is_branch1,
+            release_req        => (commit_is_branch0 or commit_is_branch1) and not retire_recovery_mode,
             release_id         => release_id_i,
-            rollback_req       => rollback_valid,
+            rollback_req       => rollback_valid and not retire_recovery_mode,
             rollback_id        => rollback_id,
             restore_rat_table  => rb_rat_table,
             restore_ready_mask => rb_ready_mask,

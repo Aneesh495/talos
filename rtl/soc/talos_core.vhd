@@ -307,6 +307,7 @@ begin
             cdb_bus             => cdb_bus,
             rollback_valid      => br_mispred_val,
             rollback_id         => br_mispred_ckpt,
+            retire_recovery_mode => '1',
             commit_val0         => commit_val0,
             commit_rd_arch0     => commit_rd_arch0,
             commit_rd_phys0     => commit_rd_phys0,
@@ -548,13 +549,13 @@ begin
     -- 16. Common Data Bus Arbiter
     u_cdb : entity work.talos_cdb_arbiter
         port map (
-            alu0_val       => rs_alu_iss_val0 and rs_alu_iss_pkt0.has_dest,
+            alu0_val       => rs_alu_iss_val0,
             alu0_tag       => rs_alu_iss_pkt0.rd_phys,
             alu0_rob_idx   => rs_alu_iss_pkt0.rob_idx,
             alu0_res       => alu0_final_res,
             alu0_exc       => rs_alu_iss_pkt0.illegal_op,
             alu0_exc_cause => CAUSE_ILLEGAL_INSTR,
-            alu1_val       => rs_alu_iss_val1 and rs_alu_iss_pkt1.has_dest,
+            alu1_val       => rs_alu_iss_val1,
             alu1_tag       => rs_alu_iss_pkt1.rd_phys,
             alu1_rob_idx   => rs_alu_iss_pkt1.rob_idx,
             alu1_res       => alu1_res,
