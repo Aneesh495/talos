@@ -20,7 +20,7 @@ RTL_SRC     := $(shell find rtl -name "*.vhd" | sort)
 SIM_SRC     := $(shell find sim -name "*.vhd" | sort)
 EMU_HEADERS := $(wildcard tools/emulator/*.hpp)
 
-.PHONY: all clean check test emu sim bench help
+.PHONY: all clean check test emu sim bench help source-kit
 
 all: check emu test
 
@@ -34,6 +34,7 @@ help:
 	@echo "  sim      : Execute co-simulation trace diffing against golden model"
 	@echo "  bench    : Run architectural performance benchmarks"
 	@echo "  clean    : Remove all intermediate artifacts and build outputs"
+	@echo "  source-kit : Archive and verify the exact committed source tree"
 
 $(BIN_DIR):
 	@mkdir -p "$@"
@@ -65,6 +66,9 @@ bench: emu
 	@echo "[Talos] Executing microarchitectural benchmark suite..."
 	@$(PYTHON) tools/harness/runner.py --suite=benchmarks
 	@echo "[Talos] Benchmark execution complete."
+
+source-kit:
+	@$(PYTHON) tools/harness/source_kit.py --out $(BUILD_DIR)/talos-source.tar.gz
 
 clean:
 	@rm -rf $(BUILD_DIR) $(BIN_DIR) $(OBJ_DIR) work work-obj*.cf *.vcd *.ghw *.fst *.log

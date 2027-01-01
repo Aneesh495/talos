@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: python3 tools/harness/test_trace_differ.py
+      - run: python3 tools/harness/test_source_kit.py
       - name: Install NVC
         run: |
           package=nvc_1.23.0-1_amd64_ubuntu-24.04.deb
@@ -19,3 +20,28 @@ jobs:
           sudo apt-get install -y "./$package"
       - run: make check emu
       - run: python3 tools/harness/runner.py --suite=all
+      - name: Rebuild and verify detached committed source kit
+        run: |
+          set -euo pipefail
+          make source-kit
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          python3 tools/harness/source_kit.py --out "$stage/talos-source.tar.gz"
+          cmp build/talos-source.tar.gz "$stage/talos-source.tar.gz"
+          cmp build/talos-source.tar.gz.sha256 "$stage/talos-source.tar.gz.sha256"
+          cmp build/talos-source.tar.gz.manifest.json "$stage/talos-source.tar.gz.manifest.json"
+          mkdir "$stage/unpacked"
+          tar -xzf "$stage/talos-source.tar.gz" -C "$stage/unpacked"
+          (
+            cd "$stage/unpacked/talos"
+            test ! -d .git
+            make check emu
+            python3 tools/harness/runner.py --suite=all
+          )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-talos-source-kit
+          path: |
+            build/talos-source.tar.gz
+            build/talos-source.tar.gz.sha256
+            build/talos-source.tar.gz.manifest.json
