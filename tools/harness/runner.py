@@ -155,7 +155,7 @@ def run_nvc_test(test, nvc, verbose=False):
             "name": test["name"],
             "status": "PASS",
             "time_ms": elapsed_ms,
-            "message": output if verbose else ("\n".join(line for line in output.splitlines() if "Retired x" in line) if test["name"] == "tb_talos_core" else ("\n".join(line for line in output.splitlines() if pass_marker in line) if test["name"] == "tb_talos_writeback" else ""))
+            "message": output if verbose else ("\n".join(line for line in output.splitlines() if "Retired x" in line) if test["name"] == "tb_talos_core" else ("\n".join(line for line in output.splitlines() if pass_marker in line) if test["name"] in {"tb_talos_writeback", "tb_talos_bram", "tb_talos_xbar"} else ""))
         }
     else:
         return {

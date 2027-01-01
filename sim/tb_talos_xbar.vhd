@@ -100,7 +100,7 @@ begin
         ar(x"40000100",11,1); r(x"00000000",11,'0',AXI4_RESP_DECERR); r(x"00000000",11,'1',AXI4_RESP_DECERR);
         ar(x"80000100",12,0); r(x"12345678",12,'1');
         aw(x"00001000",13,0); beat(x"FFFFFFFF",'1'); b(13,AXI4_RESP_DECERR);
-        report "[PASS] tb_talos_xbar latched write/read routes, ROM burst, timer split channels and decode errors";
+        report "[PASS] tb_talos_xbar latched write/read routes, ROM burst, timer split channels and unmapped-address rejection";
         stop;
     end process;
 end architecture;
