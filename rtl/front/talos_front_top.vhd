@@ -24,7 +24,7 @@ entity talos_front_top is
         trap_redirect_pc     : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
         branch_mispred_valid : in  std_logic;
         branch_mispred_pc    : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
-        restore_tos          : in  std_logic_vector(3 downto 0);
+        restore_tos          : in  std_logic_vector(4 downto 0);
 
         -- Branch Predictor Resolution
         resolve_valid        : in  std_logic;
@@ -78,7 +78,7 @@ architecture rtl of talos_front_top is
     -- RAS signals
     signal ras_pop_addr   : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal ras_pop_valid  : std_logic;
-    signal current_tos    : std_logic_vector(3 downto 0);
+    signal current_tos    : std_logic_vector(4 downto 0);
 
     -- Branch selection signals
     signal pred_taken     : std_logic;
@@ -205,9 +205,9 @@ begin
         port map (
             clk           => clk,
             rst_n         => rst_n,
-            push_valid    => btb_is_call,
+            push_valid    => fetch_accept and pred_taken and btb_hit and btb_is_call,
             push_addr     => std_logic_vector(unsigned(fetch_pc) + 4),
-            pop_valid     => btb_is_return,
+            pop_valid     => fetch_accept and pred_taken and btb_hit and btb_is_return,
             pop_addr      => ras_pop_addr,
             pop_valid_out => ras_pop_valid,
             current_tos   => current_tos,

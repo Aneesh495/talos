@@ -26,7 +26,7 @@ begin
         m_axi_arvalid=>arvalid,m_axi_arready=>arready,m_axi_rdata=>rdata,
         m_axi_rresp=>AXI4_RESP_OKAY,m_axi_rlast=>rlast,m_axi_rvalid=>rvalid,m_axi_rready=>rready);
     process
-        alias depth is << signal .tb_talos_front_ras.front.current_tos : std_logic_vector(3 downto 0) >>;
+        alias depth is << signal .tb_talos_front_ras.front.current_tos : std_logic_vector(4 downto 0) >>;
         alias top is << signal .tb_talos_front_ras.front.ras_pop_addr : std_logic_vector(31 downto 0) >>;
         alias pc is << signal .tb_talos_front_ras.front.fetch_pc : std_logic_vector(31 downto 0) >>;
         procedure tick is begin wait until rising_edge(clk); wait for 1 ns; end procedure;
