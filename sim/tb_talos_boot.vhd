@@ -46,9 +46,11 @@ architecture sim of tb_talos_boot is
         x"341A1073", x"30200073", x"00000013", x"00000013",
         x"07700813",
         -- Unsupported CSR read, forbidden read-only write, then two legal reads.
-        x"7FF02C73", x"C0001C73", x"C0002AF3", x"C0006B73", x"08800B93", x"00000013");
+        x"7FF02C73", x"C0001C73", x"C0002AF3", x"C0006B73", x"08800B93",
+        -- Read both aliases, with two intervening x0 instructions.
+        x"B0202CF3", x"00000013", x"00000013", x"C0202D73", x"09900D93", x"00000013");
     constant expected_regs : regnums_t := (1,2,3,4,5,6,7,8,9,10,11,11,10,11,10,11,10,12,2,3,4,5,6,7,9,10,8,
-        13,17,18,19,20,14,17,18,19,20,15,16,17,18,19,20,17,18,19,20,21,22,23);
+        13,17,18,19,20,14,17,18,19,20,15,16,17,18,19,20,17,18,19,20,21,22,23,25,26,27);
     constant expected : words_t := (x"80000000", x"80000005", x"00000007", x"8000000C",
         x"8000001C", x"80000020", x"80000021", x"80000030", x"80000032",
         x"00000003", x"00000000", x"00000002", x"00000002",
@@ -60,7 +62,7 @@ architecture sim of tb_talos_boot is
         x"00000066", x"00000077",
         x"00000002", x"800000F4", x"00000000", x"800000F8",
         x"00000002", x"800000F8", x"00000000", x"800000FC",
-        x"00000000", x"00000000", x"00000088");
+        x"00000000", x"00000000", x"00000088", x"00000000", x"00000000", x"00000099");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -100,7 +102,7 @@ begin
         assert trap_csr_writes=5 report "Expected mtvec and four mepc writes" severity failure;
         assert trap_redirects=8 report "Expected exactly four trap and four MRET redirects" severity failure;
         for i in 0 to 5 loop tick; end loop;
-        report "[PASS] tb_talos_boot physical BRAM branch targets and fifty architectural writes including illegal CSR traps and legal cycle reads retired";
+        report "[PASS] tb_talos_boot physical BRAM branch targets and fifty-three architectural writes including exact retired-instruction counter aliases";
         stop;
     end process;
     process(clk)
@@ -233,6 +235,8 @@ begin
         variable written : boolean_vector(0 to PHYS_REG_COUNT-1) := (others=>false);
         variable n : natural := 0;
         variable first_cycle : unsigned(31 downto 0) := (others=>'0');
+        variable total_retired : natural := 0;
+        variable first_instret : unsigned(31 downto 0) := (others=>'0');
         procedure check(valid : std_logic; arch, phys : std_logic_vector) is
             variable dest,tag : natural;
         begin
@@ -247,6 +251,14 @@ begin
                     first_cycle:=unsigned(values(tag));
                 elsif dest=22 then
                     assert unsigned(values(tag))>first_cycle report "cycle reads must increase" severity failure;
+                elsif dest=25 or dest=26 then
+                    assert unsigned(values(tag))=to_unsigned(total_retired,32)
+                        report "instret did not count exact prior architectural retirements: got " &
+                            to_hstring(values(tag)) & " expected " & integer'image(total_retired) severity failure;
+                    if dest=25 then first_instret:=unsigned(values(tag));
+                    else assert unsigned(values(tag))=first_instret+3
+                        report "instret failed to count two intervening x0 instructions and first read" severity failure;
+                    end if;
                 else
                     assert values(tag)=expected(n)
                     report "Boot retirement x" & integer'image(dest) & " got " & to_hstring(values(tag))
@@ -255,6 +267,7 @@ begin
                 report "Boot retired x" & integer'image(dest) & " = " & to_hstring(values(tag));
                 n:=n+1;
             end if;
+            if valid='1' then total_retired:=total_retired+1; end if;
         end procedure;
     begin
         wait until rising_edge(clk);
