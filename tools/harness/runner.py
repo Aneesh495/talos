@@ -149,7 +149,7 @@ def run_nvc_test(test, nvc, verbose=False):
     # Run simulation
     # The physical-memory fixture preloads seven independent data lines over
     # AXI, then has its own 2400-cycle retirement deadline inside simulation.
-    stop_time = "30us" if test["name"] in {"tb_talos_memory", "tb_talos_boot"} else "10us"
+    stop_time = "40us" if test["name"] == "tb_talos_boot" else ("30us" if test["name"] == "tb_talos_memory" else "10us")
     cmd_r = [*nvc, "-r", f"--stop-time={stop_time}", test["name"]]
     res_r = subprocess.run(cmd_r, capture_output=True, text=True)
     elapsed_ms = (time.time() - start_time) * 1000

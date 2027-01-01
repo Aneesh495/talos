@@ -19,6 +19,7 @@ architecture sim of tb_talos_boot is
     signal branch_seen : std_logic_vector(5 downto 0) := (others=>'0');
     signal predicted_backedge : boolean := false;
     signal csr_writes : natural := 0;
+    signal counter_writes : natural := 0;
     signal trap_csr_writes : natural := 0;
     signal trap_redirects : natural := 0;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
@@ -48,9 +49,15 @@ architecture sim of tb_talos_boot is
         -- Unsupported CSR read, forbidden read-only write, then two legal reads.
         x"7FF02C73", x"C0001C73", x"C0002AF3", x"C0006B73", x"08800B93",
         -- Read both aliases, with two intervening x0 instructions.
-        x"B0202CF3", x"00000013", x"00000013", x"C0202D73", x"09900D93", x"00000013");
+        x"B0202CF3", x"00000013", x"00000013", x"C0202D73", x"09900D93",
+        -- Explicit machine counter writes, read-before-write, low-half carry.
+        x"B821D073", x"B8202E73", x"B023D073", x"C0202C73", x"00000013", x"C0202C73",
+        x"B0201C73", x"C0202C73", x"B8202E73", x"FFF00C13", x"B02C1073", x"00000013",
+        x"B8202E73", x"B0202C73", x"B802D073", x"B8002E73", x"FFE00C13", x"B00C1073",
+        x"B8002E73", x"B0002C73", x"0AA00D93", x"00000013");
     constant expected_regs : regnums_t := (1,2,3,4,5,6,7,8,9,10,11,11,10,11,10,11,10,12,2,3,4,5,6,7,9,10,8,
-        13,17,18,19,20,14,17,18,19,20,15,16,17,18,19,20,17,18,19,20,21,22,23,25,26,27);
+        13,17,18,19,20,14,17,18,19,20,15,16,17,18,19,20,17,18,19,20,21,22,23,25,26,27,
+        28,24,24,24,24,28,24,28,24,28,24,28,24,27);
     constant expected : words_t := (x"80000000", x"80000005", x"00000007", x"8000000C",
         x"8000001C", x"80000020", x"80000021", x"80000030", x"80000032",
         x"00000003", x"00000000", x"00000002", x"00000002",
@@ -62,7 +69,10 @@ architecture sim of tb_talos_boot is
         x"00000066", x"00000077",
         x"00000002", x"800000F4", x"00000000", x"800000F8",
         x"00000002", x"800000F8", x"00000000", x"800000FC",
-        x"00000000", x"00000000", x"00000088", x"00000000", x"00000000", x"00000099");
+        x"00000000", x"00000000", x"00000088", x"00000000", x"00000000", x"00000099",
+        x"00000003", x"00000007", x"00000009", x"0000000A", x"00000000", x"00000003",
+        x"FFFFFFFF", x"00000004", x"00000001", x"00000005", x"FFFFFFFE", x"00000006",
+        x"00000000", x"000000AA");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -94,15 +104,16 @@ begin
         assert fabric_s.bvalid='1' and fabric_s.bid=x"A" and fabric_s.bresp=AXI4_RESP_OKAY
             report "Preboot write not acknowledged" severity failure;
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
-        for i in 0 to 2500 loop exit when done; tick; end loop;
+        for i in 0 to 3500 loop exit when done; tick; end loop;
         assert done and boot_fetch report "Boot did not retire the physical BRAM branch/CSR program" severity failure;
         assert branch_seen="111111" report "Missing physical BRAM branch resolution" severity failure;
         assert predicted_backedge report "Backward BNE never exercised a taken front-end prediction" severity failure;
         assert csr_writes=4 report "CSR write count: read-only or wrong-path operation wrote the bank" severity failure;
+        assert counter_writes=6 report "Expected six machine counter write strobes" severity failure;
         assert trap_csr_writes=5 report "Expected mtvec and four mepc writes" severity failure;
         assert trap_redirects=8 report "Expected exactly four trap and four MRET redirects" severity failure;
         for i in 0 to 5 loop tick; end loop;
-        report "[PASS] tb_talos_boot physical BRAM branch targets and fifty-three architectural writes including exact retired-instruction counter aliases";
+        report "[PASS] tb_talos_boot physical BRAM branch targets and machine counter writes, carry and exact architectural retirement";
         stop;
     end process;
     process(clk)
@@ -207,6 +218,19 @@ begin
                     when others => assert false report "Extra CSR write" severity failure;
                 end case;
                 csr_writes<=csr_writes+1;
+                elsif pkt.imm(11 downto 0)=x"B82" or pkt.imm(11 downto 0)=x"B02" or
+                      pkt.imm(11 downto 0)=x"B80" or pkt.imm(11 downto 0)=x"B00" then
+                    assert pkt.imm(13 downto 12)="01" report "Unexpected counter write operation" severity failure;
+                    case counter_writes is
+                        when 0 => assert pkt.imm(11 downto 0)=x"B82" and data=x"00000003" severity failure;
+                        when 1 => assert pkt.imm(11 downto 0)=x"B02" and data=x"00000007" severity failure;
+                        when 2 => assert pkt.imm(11 downto 0)=x"B02" and data=x"00000000" severity failure;
+                        when 3 => assert pkt.imm(11 downto 0)=x"B02" and data=x"FFFFFFFF" severity failure;
+                        when 4 => assert pkt.imm(11 downto 0)=x"B80" and data=x"00000005" severity failure;
+                        when 5 => assert pkt.imm(11 downto 0)=x"B00" and data=x"FFFFFFFE" severity failure;
+                        when others => assert false report "Unexpected extra counter write" severity failure;
+                    end case;
+                    counter_writes<=counter_writes+1;
                 else
                     assert pkt.imm(13 downto 12)="01" report "Unexpected trap CSR operation" severity failure;
                     case trap_csr_writes is
@@ -259,6 +283,9 @@ begin
                     else assert unsigned(values(tag))=first_instret+3
                         report "instret failed to count two intervening x0 instructions and first read" severity failure;
                     end if;
+                elsif n=expected'length-2 then
+                    assert dest=24 and unsigned(values(tag))>0 and unsigned(values(tag))<1000
+                        report "mcycle low half failed to increment after explicit carry" severity failure;
                 else
                     assert values(tag)=expected(n)
                     report "Boot retirement x" & integer'image(dest) & " got " & to_hstring(values(tag))
