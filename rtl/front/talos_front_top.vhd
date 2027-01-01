@@ -35,6 +35,7 @@ entity talos_front_top is
         resolve_mispred      : in  std_logic;
         resolve_is_call      : in  std_logic;
         resolve_is_return    : in  std_logic;
+        resolve_conditional  : in std_logic := '1';
 
         -- Egress Interface to Decode Stage
         decode_pop_count     : in  integer range 0 to FETCH_WIDTH;
@@ -72,6 +73,7 @@ architecture rtl of talos_front_top is
     -- Gshare predictor signals
     signal gshare_taken   : std_logic;
     signal spec_ghr       : std_logic_vector(9 downto 0);
+    signal lane0_conditional, lane1_conditional : std_logic;
 
     -- RAS signals
     signal ras_pop_addr   : std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -102,13 +104,13 @@ architecture rtl of talos_front_top is
 begin
 
     -- Combined branch prediction decision
-    process(btb_hit, btb_target, btb_is_return, ras_pop_addr, ras_pop_valid, gshare_taken)
+    process(btb_hit, btb_target, btb_is_return, ras_pop_addr, ras_pop_valid, gshare_taken, icache_data0, icache_valid0)
     begin
         if btb_hit = '1' then
             if btb_is_return = '1' and ras_pop_valid = '1' then
                 pred_taken  <= '1';
                 pred_target <= ras_pop_addr;
-            elsif gshare_taken = '1' then
+            elsif (icache_valid0='1' and (icache_data0(6 downto 0)="1101111" or icache_data0(6 downto 0)="1100111")) or gshare_taken = '1' then
                 pred_taken  <= '1';
                 pred_target <= btb_target;
             else
@@ -121,6 +123,8 @@ begin
         end if;
     end process;
 
+    lane0_conditional <= '1' when icache_data0(6 downto 0)="1100011" else '0';
+    lane1_conditional <= '1' when icache_data1(6 downto 0)="1100011" else '0';
     fetch_stall <= stall or buf_almost_full or fault_queued;
     fault_accept <= icache_fault and not fetch_stall and not flush and
                     not branch_mispred_valid and not trap_redirect_valid;
@@ -183,13 +187,17 @@ begin
             fetch_pc         => fetch_pc,
             pred_taken       => gshare_taken,
             spec_ghr_out     => spec_ghr,
-            fetch_advance    => fetch_accept,
+            fetch_advance    => fetch_accept and lane0_conditional,
             fetch_pred_taken => pred_taken,
+            fetch_advance1   => fetch_accept and lane1_conditional and icache_valid1 and not pred_taken,
+            fetch_pred_taken1=> '0',
+            history_reset    => flush and not branch_mispred_valid,
             resolve_valid    => resolve_valid,
             resolve_pc       => resolve_pc,
             resolve_ghr      => resolve_ghr,
             resolve_taken    => resolve_taken,
-            resolve_mispred  => resolve_mispred
+            resolve_mispred  => resolve_mispred,
+            resolve_conditional => resolve_conditional
         );
 
     -- 4. Return Address Stack
@@ -241,6 +249,7 @@ begin
     buf_in_bundle(0).instr       <= icache_data0;
     buf_in_bundle(0).pred_taken  <= pred_taken;
     buf_in_bundle(0).pred_target <= pred_target;
+    buf_in_bundle(0).pred_ghr <= spec_ghr;
     buf_in_bundle(0).is_rvc      <= '0';
     buf_in_bundle(0).instr_fault <= fault_accept;
 
@@ -249,6 +258,7 @@ begin
     buf_in_bundle(1).instr       <= icache_data1;
     buf_in_bundle(1).pred_taken  <= '0';
     buf_in_bundle(1).pred_target <= (others => '0');
+    buf_in_bundle(1).pred_ghr <= spec_ghr(8 downto 0) & pred_taken when lane0_conditional='1' else spec_ghr;
     buf_in_bundle(1).is_rvc      <= '0';
     buf_in_bundle(1).instr_fault <= '0';
 

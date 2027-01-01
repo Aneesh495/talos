@@ -1,0 +1,7 @@
+# Conditional branch-history checkpoints
+
+Gshare indexes a two-bit direction counter with the branch PC XOR the speculative conditional-branch history at fetch. Do not update history for ordinary instructions or unconditional jumps. A dual-lane fetch can contain two conditional branches; lane zero shifts its predicted bit first, and lane one's checkpoint includes that bit before its own fallthrough prediction. A taken lane-zero prediction suppresses lane one.
+
+Carry the ten-bit checkpoint in each accepted fetch/decode/rename packet until the branch execution unit resolves it. Update the counter using that saved history, not the live fetch history or a zero placeholder. A conditional misprediction repairs history from that checkpoint with the actual direction; an unconditional redirect restores its checkpoint without shifting a conditional bit. A trap or other non-branch flush conservatively clears speculative history rather than claiming committed-history recovery.
+
+The native physical ROM/BRAM test follows two cold taken BEQs and two fallthrough BNEs. At the four resolution points the expected history checkpoints are 0, 1, 3, and 6, with wrong-path writes absent and the final architectural register retired. The previous implementation instead supplied zero for the second branch. This does not implement a complete committed-history predictor, return-stack checkpoint repair, or lane-one prediction; those remain separate improvements.
