@@ -228,6 +228,35 @@ begin
             end loop;
             report "Load arriving in cache installation window joined exact response line";
         end procedure;
+        procedure alignment_fault_during_refill is
+        begin
+            tag <= "101001"; issue_load(16#4A00#,10);
+            for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
+            assert arvalid='1' and araddr=x"00004A00" severity failure;
+            tick;
+            for beat in 0 to 7 loop
+                rvalid <= '1'; rdata <= word_at(16#4A00#,beat);
+                if beat=7 then
+                    rlast <= '1'; al <= '1'; rob <= "01011"; tag <= "101010";
+                    addr <= x"00004A41"; op <= MEM_LW;
+                end if;
+                assert cv='0' and rready='1' severity failure;
+                tick;
+            end loop;
+            rvalid <= '0'; rlast <= '0'; al <= '0'; agu <= '1'; tick; agu <= '0';
+            assert cv='1' and ce='1' and cause="00100" and ci="01011" and
+                ct=(ct'range=>'0') and fault_addr=x"00004A41"
+                report "Misaligned AGU fault did not own the refill collision CDB" severity failure;
+            tick;
+            assert cv='1' and ce='0' and ci="01010" and ct="101001" and cd=word_at(16#4A00#,0)
+                report "Independent pending refill lost after alignment fault" severity failure;
+            tick;
+            for n in 0 to 15 loop
+                assert arvalid='0' and cv='0' report "Alignment fault generated an AXI read or duplicate receipt" severity failure;
+                tick;
+            end loop;
+            report "Misaligned load fault won shared CDB; older refill retained exact target";
+        end procedure;
         procedure full_load_window is
         begin
             arready <= '0';
@@ -314,6 +343,7 @@ begin
         tick; tick; rst_n <= '1'; tick;
         full_load_window;
         rst_n <= '0'; tick; rst_n <= '1'; tick;
+        alignment_fault_during_refill;
         failed_load_cohort(16#4400#,1,false);
         failed_load_cohort(16#4420#,4,true);
         stale_failed_load;

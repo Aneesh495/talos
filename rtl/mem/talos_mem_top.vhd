@@ -92,11 +92,11 @@ architecture rtl of talos_mem_top is
 
     signal store_probe_hit : std_logic;
     signal store_supported : std_logic;
-    signal store_aligned : std_logic;
-    signal store_fault_val : std_logic := '0';
-    signal store_fault_idx : std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
-    signal store_fault_addr : std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
-    signal store_fault_cause : std_logic_vector(4 downto 0) := (others => '0');
+    signal store_aligned, load_aligned : std_logic;
+    signal access_fault_val : std_logic := '0';
+    signal access_fault_idx : std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
+    signal access_fault_addr : std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+    signal access_fault_cause : std_logic_vector(4 downto 0) := (others => '0');
     -- A serialized architectural store can fetch clean backing bytes before
     -- completing, but its data enters the cache only on the ROB commit pulse.
     type cold_store_state_t is (COLD_IDLE, COLD_WAIT, COLD_REFILL, COLD_READY, COLD_COMMIT);
@@ -198,11 +198,18 @@ begin
     store_aligned <= '1' when agu_mem_op = MEM_SB or
         (agu_mem_op = MEM_SH and agu_addr(0) = '0') or
         (agu_mem_op = MEM_SW and agu_addr(1 downto 0) = "00") else '0';
+    -- The implemented cache formatter works within one naturally aligned
+    -- word. Reject unsupported misalignment at AGU ingress, before either
+    -- forwarding or allocating a cache/MSHR transaction.
+    load_aligned <= '1' when agu_mem_op = MEM_LB or agu_mem_op = MEM_LBU or
+        ((agu_mem_op = MEM_LH or agu_mem_op = MEM_LHU) and agu_addr(0) = '0') or
+        (agu_mem_op = MEM_LW and agu_addr(1 downto 0) = "00") else '0';
     store_supported <= store_probe_hit and store_aligned;
     probe_addr <= cold_addr when cold_state = COLD_READY else agu_addr;
     cold_replay <= '1' when cold_state = COLD_READY and store_probe_hit = '1' and flush = '0' else '0';
-    lsq_agu_valid <= cold_replay or (agu_val and (not agu_is_store or
-        (store_supported and bool_to_sl(cold_state = COLD_IDLE))));
+    lsq_agu_valid <= cold_replay or (agu_val and
+        ((not agu_is_store and load_aligned) or
+         (agu_is_store and store_supported and bool_to_sl(cold_state = COLD_IDLE))));
     lsq_agu_store <= '1' when cold_replay = '1' else agu_is_store;
     lsq_agu_addr <= cold_addr when cold_replay = '1' else agu_addr;
     lsq_agu_data <= cold_data when cold_replay = '1' else agu_data;
@@ -213,23 +220,28 @@ begin
     process(clk, rst_n)
     begin
         if rst_n = '0' then
-            store_fault_val <= '0';
-            store_fault_addr <= (others=>'0');
+            access_fault_val <= '0';
+            access_fault_addr <= (others=>'0');
             cold_state <= COLD_IDLE;
             cold_addr <= (others => '0');
             cold_data <= (others => '0');
             cold_rob <= (others => '0');
             cold_op <= MEM_NONE;
         elsif rising_edge(clk) then
-            store_fault_val <= '0';
+            access_fault_val <= '0';
             if flush = '1' then
                 cold_state <= COLD_IDLE;
             else
                 if agu_val = '1' and agu_is_store = '1' and store_aligned = '0' then
-                    store_fault_val <= '1';
-                    store_fault_idx <= agu_rob_idx;
-                    store_fault_addr <= agu_addr;
-                    store_fault_cause <= "00110";
+                    access_fault_val <= '1';
+                    access_fault_idx <= agu_rob_idx;
+                    access_fault_addr <= agu_addr;
+                    access_fault_cause <= "00110";
+                elsif agu_val = '1' and agu_is_store = '0' and load_aligned = '0' then
+                    access_fault_val <= '1';
+                    access_fault_idx <= agu_rob_idx;
+                    access_fault_addr <= agu_addr;
+                    access_fault_cause <= "00100";
                 end if;
                 case cold_state is
                     when COLD_IDLE =>
@@ -244,10 +256,10 @@ begin
                         if cold_offer = '1' then cold_state <= COLD_REFILL; end if;
                     when COLD_REFILL =>
                         if cold_fill_failed = '1' then
-                            store_fault_val <= '1';
-                            store_fault_idx <= cold_rob;
-                            store_fault_addr <= cold_addr;
-                            store_fault_cause <= "00111";
+                            access_fault_val <= '1';
+                            access_fault_idx <= cold_rob;
+                            access_fault_addr <= cold_addr;
+                            access_fault_cause <= "00111";
                             cold_state <= COLD_IDLE;
                         elsif cold_fill_done = '1' then
                             cold_state <= COLD_READY;
@@ -389,23 +401,23 @@ begin
         end if;
     end process;
 
-    mshr_cdb_ready <= not (store_fault_val or lsq_fwd_val or dcache_hit_val or flush);
+    mshr_cdb_ready <= not (access_fault_val or lsq_fwd_val or dcache_hit_val or flush);
 
-    -- Multiplex CDB Load output: LSQ store forward, Cache hit, or MSHR refill
+    -- Immediate AGU alignment faults take the same registered LSQ issue\n    -- slot as forwarded/cache-hit results. A pending refill waits for it.
     process(all)
     begin
         mem_cdb_exc       <= '0';
         mem_cdb_exc_cause <= (others => '0');
         mem_cdb_fault_addr <= (others=>'0');
 
-        if store_fault_val = '1' then
+        if access_fault_val = '1' then
             mem_cdb_val       <= '1';
             mem_cdb_tag       <= (others => '0');
-            mem_cdb_rob_idx   <= store_fault_idx;
+            mem_cdb_rob_idx   <= access_fault_idx;
             mem_cdb_data      <= (others => '0');
             mem_cdb_exc       <= '1';
-            mem_cdb_exc_cause <= store_fault_cause;
-            mem_cdb_fault_addr <= store_fault_addr;
+            mem_cdb_exc_cause <= access_fault_cause;
+            mem_cdb_fault_addr <= access_fault_addr;
         elsif lsq_fwd_val = '1' then
             mem_cdb_val     <= '1';
             mem_cdb_tag     <= lsq_fwd_tag;
