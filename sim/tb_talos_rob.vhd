@@ -48,7 +48,13 @@ architecture sim of tb_talos_rob is
     signal commit_val0    : std_logic;
     signal commit_val1    : std_logic;
     signal commit_rd_phys0: std_logic_vector(5 downto 0);
+    signal commit_rd_arch0: std_logic_vector(4 downto 0);
+    signal commit_old_phys0: std_logic_vector(5 downto 0);
+    signal alloc_has_dest0 : std_logic := '1';
     signal commit_rd_phys1: std_logic_vector(5 downto 0);
+    signal commit_rd_arch1: std_logic_vector(4 downto 0);
+    signal commit_old_phys1: std_logic_vector(5 downto 0);
+    signal alloc_has_dest1 : std_logic := '1';
 
 begin
 
@@ -64,7 +70,7 @@ begin
             alloc_rd_arch0    => alloc_rd_arch0,
             alloc_rd_phys0    => alloc_rd_phys0,
             alloc_old_phys0   => alloc_old_phys0,
-            alloc_has_dest0   => '1',
+            alloc_has_dest0   => alloc_has_dest0,
             alloc_is_store0   => '0',
             alloc_is_branch0  => '0',
             alloc_ckpt_id0    => (others => '0'),
@@ -73,7 +79,7 @@ begin
             alloc_rd_arch1    => alloc_rd_arch1,
             alloc_rd_phys1    => alloc_rd_phys1,
             alloc_old_phys1   => alloc_old_phys1,
-            alloc_has_dest1   => '1',
+            alloc_has_dest1   => alloc_has_dest1,
             alloc_is_store1   => '0',
             alloc_is_branch1  => '0',
             alloc_ckpt_id1    => (others => '0'),
@@ -87,16 +93,16 @@ begin
             branch_mispred    => '0',
             branch_target_pc  => (others => '0'),
             commit_val0       => commit_val0,
-            commit_rd_arch0   => open,
+            commit_rd_arch0   => commit_rd_arch0,
             commit_rd_phys0   => commit_rd_phys0,
-            commit_old_phys0  => open,
+            commit_old_phys0  => commit_old_phys0,
             commit_is_store0  => open,
             commit_is_branch0 => open,
             commit_ckpt_id0   => open,
             commit_val1       => commit_val1,
-            commit_rd_arch1   => open,
+            commit_rd_arch1   => commit_rd_arch1,
             commit_rd_phys1   => commit_rd_phys1,
-            commit_old_phys1  => open,
+            commit_old_phys1  => commit_old_phys1,
             commit_is_store1  => open,
             commit_is_branch1 => open,
             commit_ckpt_id1   => open,
@@ -165,6 +171,19 @@ begin
         assert commit_val0 = '0' and commit_val1 = '0'
             report "ROB should be empty after commits" severity failure;
 
+        -- Branch/store encodings may carry nonzero raw rd bits. When no
+        -- destination exists, neither lane may remap or free a register.
+        target_idx0 := alloc_idx0; target_idx1 := alloc_idx1;
+        alloc_has_dest0<='0'; alloc_has_dest1<='0'; alloc_val0<='1'; alloc_val1<='1';
+        wait until rising_edge(clk); alloc_val0<='0'; alloc_val1<='0';
+        cdb_bus(0).valid<='1'; cdb_bus(0).rob_idx<=target_idx0; cdb_bus(0).phys_tag<=(others=>'0');
+        cdb_bus(1).valid<='1'; cdb_bus(1).rob_idx<=target_idx1; cdb_bus(1).phys_tag<=(others=>'0');
+        wait until rising_edge(clk); cdb_bus<=(others=>CDB_ENTRY_ZERO); wait for 1 ns;
+        assert commit_val0='1' and commit_val1='1' report "Destinationless entries did not retire" severity failure;
+        assert commit_rd_arch0="00000" and commit_rd_phys0="000000" and commit_old_phys0="000000"
+            report "Destinationless lane zero exposed stale register ownership" severity failure;
+        assert commit_rd_arch1="00000" and commit_rd_phys1="000000" and commit_old_phys1="000000"
+            report "Destinationless lane one exposed stale register ownership" severity failure;
         report "[PASS] tb_talos_rob verification successful.";
         std.env.stop;
     end process;
