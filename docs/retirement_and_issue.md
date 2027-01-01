@@ -95,4 +95,23 @@ The machine CSR bank exposes separate external, timer and software eligibility b
 
 ### Architectural interrupt resume boundary
 
-Every ROB entry initializes its next PC to PC+4; resolution overwrites it with the actual branch or jump target. Successful retirement updates the architectural next-PC register in lane order, so a dual retirement leaves the second instruction's next address. The machine reset vector and architectural trap/MRET redirects initialize or restore that boundary; speculative predictions do not change it. Hardware interrupt entry uses this tracked address rather than the stale synchronous exception PC. The core defers asynchronous delivery during serialized CSR/store ownership and recovery redirects (and while MRET is completing); synchronous exceptions are not gated by that condition. Native commit-subsystem controls use explicit reset, retirement and taken-branch addresses, repeat MRET/interrupt, and hold eligibility through a deliberately unsafe boundary. A physical-core asynchronous boot sequence and committed-store timing acceptance remain to be verified; ongoing blocked stores can conservatively defer interrupt delivery.
+Every ROB entry initializes its next PC to PC+4; resolution overwrites it with the actual branch or jump target. Successful retirement updates the architectural next-PC register in lane order, so a dual retirement leaves the second instruction's next address. The machine reset vector and architectural trap/MRET redirects initialize or restore that boundary; speculative predictions do not change it. Hardware interrupt entry uses this tracked address rather than the stale synchronous exception PC. The core defers asynchronous delivery during serialized CSR/store ownership and recovery redirects (and while MRET is completing); synchronous exceptions are not gated by that condition. Native commit-subsystem controls use explicit reset, retirement and taken-branch addresses, repeat MRET/interrupt, and hold eligibility through a deliberately unsafe boundary. The physical-core asynchronous boot sequence below verifies one real serialized-store boundary; ongoing blocked stores can conservatively defer interrupt delivery.
+
+
+### Physical timer interrupt with a committed store
+
+The native test boots an actual BRAM instruction image through the ROM and
+AXI crossbar, sets mtvec, enables the machine timer source and global MIE,
+and loads a data word before its warm-cache store. It asserts a timer
+request while the store owns the serialized boundary. The monitor checks
+there is no early redirect, exactly one store retirement and exactly one
+cache write at 0x80000100 with mask 1111 and value 0x55, then the interrupt
+redirect to 0x80000080. The machine handler observes mcause 0x80000007,
+mepc 0x80000024 and zero mtval. Unlike the synchronous fault handler, this
+handler does not change mepc. The actual MRET returns to 0x80000024; the
+resumed load reads the committed 0x55 rather than the preloaded 0x12, and
+the next two dependent results are 0x56 and 0x57. All thirteen nonzero
+architectural register writes match the literal expected sequence.
+This is a tested machine-mode timer path and cache-resident committed
+store, not complete privilege support, interrupt latency bounds, or an
+external-memory durability claim.
