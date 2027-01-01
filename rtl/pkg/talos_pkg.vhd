@@ -158,6 +158,7 @@ package talos_pkg is
         instr       : std_logic_vector(INSTR_WIDTH-1 downto 0);
         pred_taken  : std_logic;
         pred_target : std_logic_vector(ADDR_WIDTH-1 downto 0);
+        pred_ghr    : std_logic_vector(9 downto 0);
         is_rvc      : std_logic;
         instr_fault : std_logic;
     end record fetch_pkt_t;
@@ -170,6 +171,7 @@ package talos_pkg is
         instr       => (others => '0'),
         pred_taken  => '0',
         pred_target => (others => '0'),
+        pred_ghr    => (others => '0'),
         is_rvc      => '0',
         instr_fault => '0'
     );
@@ -202,6 +204,7 @@ package talos_pkg is
         has_dest    : std_logic;
         pred_taken  : std_logic;
         pred_target : std_logic_vector(ADDR_WIDTH-1 downto 0);
+        pred_ghr    : std_logic_vector(9 downto 0);
         illegal_op  : std_logic;
         instr_fault : std_logic;
     end record decode_pkt_t;
@@ -233,6 +236,7 @@ package talos_pkg is
         has_dest    => '0',
         pred_taken  => '0',
         pred_target => (others => '0'),
+        pred_ghr    => (others => '0'),
         illegal_op  => '0',
         instr_fault => '0'
     );
@@ -271,6 +275,7 @@ package talos_pkg is
         is_csr       : std_logic;
         pred_taken   : std_logic;
         pred_target  : std_logic_vector(ADDR_WIDTH-1 downto 0);
+        pred_ghr    : std_logic_vector(9 downto 0);
         illegal_op   : std_logic;
         instr_fault  : std_logic;
     end record rename_pkt_t;
@@ -308,6 +313,7 @@ package talos_pkg is
         is_csr       => '0',
         pred_taken   => '0',
         pred_target  => (others => '0'),
+        pred_ghr    => (others => '0'),
         illegal_op   => '0',
         instr_fault  => '0'
     );

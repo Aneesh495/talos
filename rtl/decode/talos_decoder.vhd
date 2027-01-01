@@ -19,6 +19,7 @@ entity talos_decoder is
         instr       : in  std_logic_vector(INSTR_WIDTH-1 downto 0);
         pred_taken  : in  std_logic;
         pred_target : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
+        pred_ghr    : in std_logic_vector(9 downto 0) := (others=>'0');
         instr_fault : in std_logic := '0';
         dec_pkt     : out decode_pkt_t
     );
@@ -46,7 +47,7 @@ begin
             imm_z => imm_z
         );
 
-    process(instr_valid, pc, instr, pred_taken, pred_target, instr_fault,
+    process(instr_valid, pc, instr, pred_taken, pred_target, pred_ghr, instr_fault,
             imm_i, imm_s, imm_b, imm_u, imm_j, imm_z)
         variable pkt    : decode_pkt_t;
         variable opcode : std_logic_vector(6 downto 0);
@@ -75,6 +76,7 @@ begin
             pkt.rd_arch     := rd;
             pkt.pred_taken  := pred_taken;
             pkt.pred_target := pred_target;
+            pkt.pred_ghr := pred_ghr;
 
             case opcode is
 

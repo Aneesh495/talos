@@ -28,13 +28,17 @@ entity talos_bpred_gshare is
         -- Speculative Fetch Advance
         fetch_advance       : in  std_logic;
         fetch_pred_taken    : in  std_logic;
+        fetch_advance1      : in std_logic := '0';
+        fetch_pred_taken1   : in std_logic := '0';
+        history_reset       : in std_logic := '0';
 
         -- Resolution and Repair Interface (Execution / Branch Unit)
         resolve_valid       : in  std_logic;
         resolve_pc          : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
         resolve_ghr         : in  std_logic_vector(GHR_BITS-1 downto 0);
         resolve_taken       : in  std_logic;
-        resolve_mispred     : in  std_logic
+        resolve_mispred     : in  std_logic;
+        resolve_conditional : in std_logic := '1'
     );
 end entity talos_bpred_gshare;
 
@@ -74,13 +78,14 @@ begin
     process(clk, rst_n)
         variable current_counter : std_logic_vector(1 downto 0);
         variable next_counter    : std_logic_vector(1 downto 0);
+        variable next_history    : std_logic_vector(GHR_BITS-1 downto 0);
     begin
         if rst_n = '0' then
             ghr_reg <= (others => '0');
             pht     <= (others => "10");
         elsif rising_edge(clk) then
             -- 1. PHT Update
-            if resolve_valid = '1' then
+            if resolve_valid = '1' and resolve_conditional='1' then
                 current_counter := pht(resolve_idx);
                 if resolve_taken = '1' then
                     -- Increment with saturation at "11"
@@ -105,12 +110,25 @@ begin
             end if;
 
             -- 2. GHR Update with Misprediction Repair
-            if resolve_mispred = '1' then
-                -- Repair GHR using resolved branch state
-                ghr_reg <= resolve_ghr(GHR_BITS-2 downto 0) & resolve_taken;
-            elsif fetch_advance = '1' then
-                -- Speculatively shift in predicted direction
-                ghr_reg <= ghr_reg(GHR_BITS-2 downto 0) & fetch_pred_taken;
+            if history_reset='1' then
+                -- No committed-history checkpoint is available for a trap
+                -- or non-branch flush; discard speculative history.
+                ghr_reg <= (others=>'0');
+            elsif resolve_valid='1' and resolve_mispred='1' then
+                if resolve_conditional='1' then
+                    ghr_reg <= resolve_ghr(GHR_BITS-2 downto 0) & resolve_taken;
+                else
+                    ghr_reg <= resolve_ghr;
+                end if;
+            else
+                next_history := ghr_reg;
+                if fetch_advance='1' then
+                    next_history := next_history(GHR_BITS-2 downto 0) & fetch_pred_taken;
+                end if;
+                if fetch_advance1='1' then
+                    next_history := next_history(GHR_BITS-2 downto 0) & fetch_pred_taken1;
+                end if;
+                ghr_reg <= next_history;
             end if;
         end if;
     end process;

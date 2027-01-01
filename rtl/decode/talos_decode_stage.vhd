@@ -46,6 +46,7 @@ begin
             instr       => fetch_bundle(0).instr,
             pred_taken  => fetch_bundle(0).pred_taken,
             pred_target => fetch_bundle(0).pred_target,
+            pred_ghr    => fetch_bundle(0).pred_ghr,
             instr_fault => fetch_bundle(0).instr_fault,
             dec_pkt     => raw_dec0
         );
@@ -57,6 +58,7 @@ begin
             instr       => fetch_bundle(1).instr,
             pred_taken  => fetch_bundle(1).pred_taken,
             pred_target => fetch_bundle(1).pred_target,
+            pred_ghr    => fetch_bundle(1).pred_ghr,
             instr_fault => fetch_bundle(1).instr_fault,
             dec_pkt     => raw_dec1
         );

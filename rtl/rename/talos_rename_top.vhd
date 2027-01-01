@@ -281,6 +281,7 @@ begin
                     out_bundle_reg(0).is_csr      <= decode_bundle(0).is_csr;
                     out_bundle_reg(0).pred_taken  <= decode_bundle(0).pred_taken;
                     out_bundle_reg(0).pred_target <= decode_bundle(0).pred_target;
+                    out_bundle_reg(0).pred_ghr <= decode_bundle(0).pred_ghr;
                     out_bundle_reg(0).illegal_op  <= decode_bundle(0).illegal_op;
                     out_bundle_reg(0).instr_fault <= decode_bundle(0).instr_fault;
                 else
@@ -319,6 +320,7 @@ begin
                     out_bundle_reg(1).is_csr      <= decode_bundle(1).is_csr;
                     out_bundle_reg(1).pred_taken  <= decode_bundle(1).pred_taken;
                     out_bundle_reg(1).pred_target <= decode_bundle(1).pred_target;
+                    out_bundle_reg(1).pred_ghr <= decode_bundle(1).pred_ghr;
                     out_bundle_reg(1).illegal_op  <= decode_bundle(1).illegal_op;
                     out_bundle_reg(1).instr_fault <= decode_bundle(1).instr_fault;
                 else
