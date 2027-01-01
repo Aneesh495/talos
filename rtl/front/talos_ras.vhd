@@ -33,7 +33,8 @@ entity talos_ras is
 
         -- Misprediction Recovery Interface
         restore_valid   : in  std_logic;
-        restore_tos     : in  std_logic_vector(INDEX_BITS downto 0)
+        restore_tos     : in  std_logic_vector(INDEX_BITS downto 0);
+        second_update   : in ras_update_t := RAS_UPDATE_ZERO
     );
 end entity talos_ras;
 
@@ -63,6 +64,24 @@ begin
 
     process(clk, rst_n)
         variable restored : natural;
+        variable entries : stack_array_t;
+        variable count : natural range 0 to DEPTH;
+        procedure apply_update(variable memory : inout stack_array_t;
+                               variable used_count : inout natural;
+                               action : ras_update_t) is
+        begin
+            -- Pop precedes push, including a coroutine replacement.
+            if action.pop='1' and used_count>0 then used_count:=used_count-1; end if;
+            if action.push='1' then
+                if used_count<DEPTH then
+                    memory(used_count):=action.link;
+                    used_count:=used_count+1;
+                else
+                    for i in 0 to DEPTH-2 loop memory(i):=memory(i+1); end loop;
+                    memory(DEPTH-1):=action.link;
+                end if;
+            end if;
+        end procedure;
     begin
         if rst_n='0' then
             occupancy<=0;
@@ -71,22 +90,13 @@ begin
             if restore_valid='1' then
                 restored:=to_integer(unsigned(restore_tos));
                 if restored<=DEPTH then occupancy<=restored; end if;
-            elsif push_valid='1' then
-                if pop_valid='1' and occupancy>0 then
-                    -- Coroutine-style replacement of the current top.
-                    stack(occupancy-1)<=push_addr;
-                elsif occupancy<DEPTH then
-                    stack(occupancy)<=push_addr;
-                    occupancy<=occupancy+1;
-                else
-                    -- Keep the newest DEPTH links, discarding the oldest.
-                    for i in 0 to DEPTH-2 loop
-                        stack(i)<=stack(i+1);
-                    end loop;
-                    stack(DEPTH-1)<=push_addr;
-                end if;
-            elsif pop_valid='1' and occupancy>0 then
-                occupancy<=occupancy-1;
+            else
+                entries:=stack;
+                count:=occupancy;
+                apply_update(entries,count,(push_valid,pop_valid,push_addr));
+                apply_update(entries,count,second_update);
+                stack<=entries;
+                occupancy<=count;
             end if;
         end if;
     end process;

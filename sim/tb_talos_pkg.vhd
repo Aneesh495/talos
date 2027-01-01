@@ -21,6 +21,9 @@ architecture sim of tb_talos_pkg is
 begin
 
     process
+        variable action : ras_update_t;
+        variable d,s : std_logic_vector(4 downto 0);
+        variable expected_push, expected_pop : std_logic;
     begin
         report "[TEST] Starting tb_talos_pkg verification...";
 
@@ -48,6 +51,27 @@ begin
         assert CKPT_COUNT = 8 report "CKPT_COUNT mismatch" severity failure;
         assert MSHR_DEPTH = 4 report "MSHR_DEPTH mismatch" severity failure;
 
+        -- Enumerate every architectural register pairing for JAL/JALR.
+        for rd in 0 to 31 loop
+            for rs1 in 0 to 31 loop
+                d:=std_logic_vector(to_unsigned(rd,5));
+                s:=std_logic_vector(to_unsigned(rs1,5));
+                expected_push:='0'; expected_pop:='0';
+                if rd=1 or rd=5 then expected_push:='1'; end if;
+                if (rs1=1 or rs1=5) and rd/=rs1 then expected_pop:='1'; end if;
+                action:=return_stack_hint(BR_JALR,d,s,x"FFFFFFFC");
+                assert action.push=expected_push and action.pop=expected_pop
+                    report "JALR architectural link-register hint mismatch" severity failure;
+                assert action.link=x"00000000" report "RV32 link wrap mismatch" severity failure;
+                action:=return_stack_hint(BR_JAL,d,s,x"80000100");
+                assert action.push=expected_push and action.pop='0' report "JAL hint mismatch" severity failure;
+                if expected_push='1' then
+                    assert action.link=x"80000104" report "JAL link mismatch" severity failure;
+                end if;
+                action:=return_stack_hint(BR_NONE,d,s,x"80000100");
+                assert action=RAS_UPDATE_ZERO report "Nonjump generated a return-stack update" severity failure;
+            end loop;
+        end loop;
         report "[PASS] tb_talos_pkg verification successful.";
         wait;
     end process;

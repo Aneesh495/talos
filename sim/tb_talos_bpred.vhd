@@ -47,6 +47,7 @@ architecture sim of tb_talos_bpred is
     signal ras_pop_val    : std_logic := '0';
     signal ras_pop_addr   : std_logic_vector(31 downto 0);
     signal ras_pop_val_out: std_logic;
+    signal ras_second : ras_update_t := RAS_UPDATE_ZERO;
     signal ras_depth : std_logic_vector(4 downto 0);
     signal ras_restore : std_logic := '0';
     signal ras_restore_depth : std_logic_vector(4 downto 0) := (others=>'0');
@@ -111,7 +112,8 @@ begin
             pop_valid_out => ras_pop_val_out,
             current_tos   => ras_depth,
             restore_valid => ras_restore,
-            restore_tos   => ras_restore_depth
+            restore_tos   => ras_restore_depth,
+            second_update => ras_second
         );
 
     process
@@ -199,6 +201,21 @@ begin
         end loop;
         ras_pop_val <= '0';
         assert ras_pop_val_out='0' report "RAS overflow recovery left phantom links" severity failure;
+
+        -- Two retirement slots must act in order, not as a merged pulse.
+        ras_push_val<='1'; ras_push_addr<=x"00004004";
+        ras_second<=('1','0',x"00005004");
+        wait until rising_edge(clk); wait for 1 ns;
+        ras_push_val<='0'; ras_second<=RAS_UPDATE_ZERO;
+        assert unsigned(ras_depth)=2 and ras_pop_addr=x"00005004" report "Dual push lost program order" severity failure;
+        ras_pop_val<='1'; ras_second<=('1','1',x"00006004");
+        wait until rising_edge(clk); wait for 1 ns;
+        ras_pop_val<='0'; ras_second<=RAS_UPDATE_ZERO;
+        assert unsigned(ras_depth)=1 and ras_pop_addr=x"00006004" report "Second-slot coroutine replacement lost order" severity failure;
+        ras_pop_val<='1'; ras_second<=('0','1',x"00000000");
+        wait until rising_edge(clk); wait for 1 ns;
+        ras_pop_val<='0'; ras_second<=RAS_UPDATE_ZERO;
+        assert unsigned(ras_depth)=0 and ras_pop_val_out='0' report "Dual pop underflow" severity failure;
 
         -- 3. Test Gshare Resolution
         gshare_resolve_val <= '1';

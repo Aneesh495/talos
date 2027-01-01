@@ -23,6 +23,7 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 UNIT_TESTS = [
+    {"name": "tb_talos_committed_ras", "description": "Physical nested calls and committed return-stack links", "vhd": "sim/tb_talos_committed_ras.vhd", "category": "unit"},
     {"name": "tb_talos_front_ras", "description": "Return-stack prediction acceptance under fetch and refill stalls", "vhd": "sim/tb_talos_front_ras.vhd", "category": "unit"},
     {"name": "tb_talos_icache", "description": "Instruction cache redirect ownership and malformed refill rejection", "vhd": "sim/tb_talos_icache.vhd", "category": "unit"},
     {"name": "tb_talos_boot", "description": "ROM redirect and physical BRAM instruction retirement", "vhd": "sim/tb_talos_boot.vhd", "category": "unit"},
