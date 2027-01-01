@@ -161,11 +161,20 @@ begin
             arready <= '1'; tick;
             for beat in 0 to 7 loop
                 rvalid <= '1'; rdata <= word_at(16#820#,beat);
-                if beat=7 then rlast <= '1'; end if;
+                if beat=7 then
+                    rlast <= '1';
+                    -- Allocate an unrelated warm hit on the RLAST edge,
+                    -- issue it on the edge that publishes the refill cohort.
+                    rob <= "11001"; tag <= "100110"; addr <= x"00000C00"; op <= MEM_LW;
+                    al <= '1';
+                end if;
                 assert rready='1' and cv='0' severity failure;
                 tick;
             end loop;
-            rvalid <= '0'; rlast <= '0';
+            rvalid <= '0'; rlast <= '0'; al <= '0'; agu <= '1'; st <= '0'; tick; agu <= '0';
+            assert cv='1' and ce='0' and ci="11001" and ct="100110" and cd=word_at(16#C00#,0)
+                report "Expected deliberate warm hit to win shared CDB" severity failure;
+            tick;
             for n in 0 to 30 loop
                 if cv='1' then
                     assert ce='0' and unsigned(ci)>=22 and unsigned(ci)<=24
@@ -184,10 +193,11 @@ begin
                 tick;
             end loop;
             assert count=3 report "Expected three distinct same-line load receipts; got " & integer'image(count) severity failure;
-            report "One read burst completed three original load targets";
+            report "One read burst completed three original load targets after warm-hit CDB collision";
         end procedure;
     begin
         tick; tick; rst_n <= '1'; tick;
+        cold_load(16#C00#,26);
         same_line_targets;
         -- First write to a cold line: refill clean bytes, then commit exactly once.
         cold_store_issue(16#10C#,2,MEM_SW,x"DEADBEEF");
