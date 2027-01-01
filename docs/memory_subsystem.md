@@ -93,7 +93,7 @@ The L1 instruction cache (`talos_icache.vhd`) provides a steady instruction stre
 Talos connects to memory and peripherals via an AXI4 crossbar hierarchy:
 1. **AXI4-Full Cache Interconnect**: Bridges the L1 I-Cache and L1 D-Cache burst interfaces to external DDR or high-capacity system memory.
 2. **AXI4-Lite Peripheral Crossbar**: Bridges single-word memory-mapped I/O transactions to:
-   - **Boot ROM** (`0x0001_0000`): Contains reset bootstrap code and self-tests.
+   - **Boot ROM** (`0x0000_1000`): Contains reset bootstrap code and self-tests.
    - **Synchronous BRAM** (`0x8000_0000`): Primary low-latency scratchpad memory.
    - **16550 UART** (`0x1000_0000`): Full-duplex serial console with 16-byte FIFO buffers and baud rate generator.
    - **Core-Local Interruptor (CLINT)** (`0x0200_0000`): Provides 64-bit `mtime` and `mtimecmp` registers driving timer interrupt lines to the CPU core.
@@ -103,3 +103,9 @@ Talos connects to memory and peripherals via an AXI4 crossbar hierarchy:
 The mapped BRAM accepts one owner at a time at base `0x80000000`, prioritizing AW if both address channels are offered. Its supported transfers are aligned 32-bit incrementing bursts entirely within the configured memory window and a single 4 KiB AXI boundary. AW captures address, ID and length before accepting W; each accepted beat advances by four bytes, and byte enables preserve masked bytes. Invalid address, size, burst or lock requests generate SLVERR without modifying RAM. A WLAST mismatch generates SLVERR and suppresses the mismatched beat; earlier correctly accepted words are not rolled back. This is not transactional burst atomicity.
 
 A read has an issue edge (synchronous memory access), a capture edge, and a stable response held until RREADY. Each accepted response advances exactly one word; the final beat is valid even when RREADY was already high. The state machine serializes reads and writes to the single RAM port, not a pipelined bandwidth optimization. The native `tb_talos_bram` test exercises eight distinct words, independent address/data arrival, masked writes, response stalls, invalid range and WLAST, and readback. The fabric's crossbar ownership and system-wide exception recovery remain separate.
+
+### Crossbar ownership and ROM bridge
+
+The crossbar has separate one-outstanding read and write state machines. Each accepted address owns its route until the terminal response is accepted. RAM transfers preserve the full AXI channels; changing the input address after acceptance cannot send W, B or R to another slave. At the boot ROM, an aligned incrementing burst inside its 64-byte window is decomposed into individual AXI-Lite reads and reassembled with the original ID and exact remaining-beat count. The reset words are LUI x1,0x80000 and JALR x0,x1,0, targeting the BRAM base without a PC-relative offset. The native crossbar test checks the actual ROM words, not core retirement of the bootstrap.
+
+The timer and UART bridge supports only aligned single full-word transactions; the existing endpoints do not implement independent general-purpose AXI-Lite ownership or partial write masks. The bridge buffers the upstream write data and issues it together with the retained address; unsupported requests return SLVERR, unmapped addresses and ROM writes return DECERR. The timer is mapped at `0x11000000`, the UART at `0x10000000`, each occupying 16 bytes, while the BRAM enforces its own window. Error reads return the requested number of zero-data beats with the original ID. No full AXI4 compliance, cacheable MMIO semantics or end-to-end exception handling is claimed.
