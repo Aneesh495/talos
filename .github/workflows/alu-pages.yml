@@ -33,7 +33,7 @@ jobs:
           trap 'kill "$server" || true' EXIT
           for i in {1..30}; do curl -fsS http://127.0.0.1:8089/ -o /dev/null && break; sleep 1; done
           node pages-alu/check.mjs http://127.0.0.1:8089/ build-demo/native.json
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: build-demo
       - uses: actions/upload-artifact@v4
