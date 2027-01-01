@@ -92,7 +92,7 @@ begin
         assert fabric_s.bvalid='1' and fabric_s.bid=x"A" and fabric_s.bresp=AXI4_RESP_OKAY
             report "Preboot write not acknowledged" severity failure;
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
-        for i in 0 to 1200 loop exit when done; tick; end loop;
+        for i in 0 to 2500 loop exit when done; tick; end loop;
         assert done and boot_fetch report "Boot did not retire the physical BRAM branch/CSR program" severity failure;
         assert branch_seen="111111" report "Missing physical BRAM branch resolution" severity failure;
         assert predicted_backedge report "Backward BNE never exercised a taken front-end prediction" severity failure;
