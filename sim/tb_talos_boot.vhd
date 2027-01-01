@@ -27,12 +27,19 @@ architecture sim of tb_talos_boot is
         x"00428313", x"00319463", x"00130393", x"01830467",
         x"06300E93", x"00000013", x"00240493", x"00000013",
         x"00300513", x"00000593", x"00258593", x"FFF50513",
-        x"FE051CE3", x"00158613", x"00000013", x"00000013");
-    constant expected_regs : regnums_t := (1,2,3,4,5,6,7,8,9,10,11,11,10,11,10,11,10,12);
+        x"FE051CE3", x"00158613", x"00000013", x"00000013",
+        -- Machine scratch CSR: register/immediate operations and a skipped write.
+        x"03500113", x"340111F3", x"34002273", x"340162F3",
+        x"34027373", x"00000463", x"34001FF3", x"340023F3",
+        x"340064F3", x"34003573", x"34001073", x"34002473",
+        x"00000013", x"00000013");
+    constant expected_regs : regnums_t := (1,2,3,4,5,6,7,8,9,10,11,11,10,11,10,11,10,12,2,3,4,5,6,7,9,10,8);
     constant expected : words_t := (x"80000000", x"80000005", x"00000007", x"8000000C",
         x"8000001C", x"80000020", x"80000021", x"80000030", x"80000032",
         x"00000003", x"00000000", x"00000002", x"00000002",
-        x"00000004", x"00000001", x"00000006", x"00000000", x"00000007");
+        x"00000004", x"00000001", x"00000006", x"00000000", x"00000007",
+        x"00000035", x"00000000", x"00000035", x"00000035",
+        x"00000037", x"00000033", x"00000033", x"00000033", x"00000000");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -48,7 +55,7 @@ begin
         procedure tick is begin wait until rising_edge(clk); wait for 1 ns; end procedure;
     begin
         tick; rst_n<='1'; tick;
-        host_m.awaddr<=x"80000000"; host_m.awid<=x"A"; host_m.awlen<=x"17"; host_m.awvalid<='1'; wait for 1 ns;
+        host_m.awaddr<=x"80000000"; host_m.awid<=x"A"; host_m.awlen<=std_logic_vector(to_unsigned(program'length-1,8)); host_m.awvalid<='1'; wait for 1 ns;
         for i in 0 to 30 loop exit when fabric_s.awready='1'; tick; end loop;
         assert fabric_s.awready='1' report "Preboot AW timed out" severity failure;
         tick; host_m.awvalid<='0';
@@ -65,11 +72,11 @@ begin
             report "Preboot write not acknowledged" severity failure;
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
         for i in 0 to 1200 loop exit when done; tick; end loop;
-        assert done and boot_fetch report "Boot did not retire the physical BRAM branch program" severity failure;
+        assert done and boot_fetch report "Boot did not retire the physical BRAM branch/CSR program" severity failure;
         assert branch_seen="111111" report "Missing physical BRAM branch resolution" severity failure;
         assert predicted_backedge report "Backward BNE never exercised a taken front-end prediction" severity failure;
         for i in 0 to 5 loop tick; end loop;
-        report "[PASS] tb_talos_boot physical BRAM branch targets and eighteen architectural writes retired";
+        report "[PASS] tb_talos_boot physical BRAM branch targets and twenty-seven architectural writes including machine scratch CSR operations retired";
         stop;
     end process;
     process(clk)
