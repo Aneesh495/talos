@@ -82,6 +82,13 @@ architecture rtl of talos_core is
     signal lsq_capacity       : std_logic;
     signal rob_empty          : std_logic;
     signal csr_pending        : std_logic := '0';
+    signal mret_pending       : std_logic := '0';
+    signal mret_retired       : std_logic;
+    signal system_ecall       : std_logic;
+    signal system_ebreak      : std_logic;
+    signal system_mret        : std_logic;
+    signal alu0_exception     : std_logic;
+    signal alu0_cause         : std_logic_vector(4 downto 0);
     signal csr_dispatch_ok    : std_logic;
     signal csr_write_en       : std_logic;
     signal csr_write_data     : std_logic_vector(XLEN-1 downto 0);
@@ -244,6 +251,38 @@ begin
                      (rs_alu_iss_pkt0.imm(13 downto 12) /= "00" and
                       rs_alu_iss_pkt0.imm(18 downto 14) /= "00000")) else '0';
 
+    -- Decode only legal machine SYSTEM instructions using the same metadata.
+    system_ecall <= '1' when rs_alu_iss_pkt0.is_csr = '1' and
+        rs_alu_iss_pkt0.illegal_op = '0' and rs_alu_iss_pkt0.imm(13 downto 12) = "00" and
+        rs_alu_iss_pkt0.imm(11 downto 0) = x"000" else '0';
+    system_ebreak <= '1' when rs_alu_iss_pkt0.is_csr = '1' and
+        rs_alu_iss_pkt0.illegal_op = '0' and rs_alu_iss_pkt0.imm(13 downto 12) = "00" and
+        rs_alu_iss_pkt0.imm(11 downto 0) = x"001" else '0';
+    system_mret <= '1' when rs_alu_iss_pkt0.is_csr = '1' and
+        rs_alu_iss_pkt0.illegal_op = '0' and rs_alu_iss_pkt0.imm(13 downto 12) = "00" and
+        rs_alu_iss_pkt0.imm(11 downto 0) = x"302" else '0';
+    alu0_exception <= rs_alu_iss_pkt0.illegal_op or system_ecall or system_ebreak;
+    alu0_cause <= CAUSE_ILLEGAL_INSTR when rs_alu_iss_pkt0.illegal_op = '1' else
+                  CAUSE_ECALL_M_MODE when system_ecall = '1' else
+                  CAUSE_BREAKPOINT when system_ebreak = '1' else
+                  CAUSE_ILLEGAL_INSTR;
+
+    -- MRET is isolated like a CSR but redirects only from the matching
+    -- successful retirement, not the speculative execution port.
+    mret_retired <= mret_pending and commit_val0;
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            mret_pending <= '0';
+        elsif rising_edge(clk) then
+            if trap_redir_val = '1' or br_mispred_val = '1' or mem_order_viol = '1' then
+                mret_pending <= '0';
+            elsif rs_alu_iss_val0 = '1' and system_mret = '1' and csr_pending = '1' then
+                mret_pending <= '1';
+            end if;
+        end if;
+    end process;
+
     -- Isolate CSR operations from speculative instructions. The decode stage
     -- emits a CSR alone; dispatch drains all older ROB entries and blocks
     -- younger dispatch until the CSR retires. Only its isolated issue can
@@ -340,7 +379,7 @@ begin
             current_ghr         => (others => '0'),
             current_tos         => (others => '0'),
             cdb_bus             => cdb_bus,
-            rollback_valid      => br_mispred_val,
+            rollback_valid      => br_mispred_val or trap_redir_val,
             rollback_id         => br_mispred_ckpt,
             retire_recovery_mode => '1',
             commit_val0         => commit_val0,
@@ -588,8 +627,8 @@ begin
             alu0_tag       => rs_alu_iss_pkt0.rd_phys,
             alu0_rob_idx   => rs_alu_iss_pkt0.rob_idx,
             alu0_res       => alu0_final_res,
-            alu0_exc       => rs_alu_iss_pkt0.illegal_op,
-            alu0_exc_cause => CAUSE_ILLEGAL_INSTR,
+            alu0_exc       => alu0_exception,
+            alu0_exc_cause => alu0_cause,
             alu1_val       => rs_alu_iss_val1,
             alu1_tag       => rs_alu_iss_pkt1.rd_phys,
             alu1_rob_idx   => rs_alu_iss_pkt1.rob_idx,
@@ -758,7 +797,7 @@ begin
             csr_wdata            => csr_write_data,
             csr_op               => rs_alu_iss_pkt0.imm(13 downto 12),
             csr_rdata            => csr_rdata,
-            mret_val             => '0',
+            mret_val             => mret_retired,
             ext_int              => ext_int,
             timer_int            => timer_int,
             sw_int               => sw_int,
