@@ -1,0 +1,7 @@
+# Return address stack occupancy
+
+The sixteen-entry return stack needs to distinguish empty from full. A four-bit modulo index cannot do so. The checkpoint interface now represents the occupancy 0 through 16 with five bits. Empty pop is a no-op; simultaneous pop/push at empty pushes the link, and at nonempty replaces the top. Overflow shifts out the oldest entry and retains the newest sixteen, so reverse order remains defined. A restore request outside the representable capacity leaves the current occupancy unchanged.
+
+At the front-end integration boundary, speculative call/return requests are gated on a BTB hit and accepted taken prediction; a stalled fetch or cache refill cannot repeatedly push or pop the same logical call. The direct front-end native test trains a call and return, holds both explicit fetch stalls and AXI refill stalls, and checks exactly one accepted push and one accepted pop. The direct RAS tests cover full depth, pointer restoration without intervening overwritten contents, empty replacement and overflow.
+
+This is occupancy and accepted-fetch behavior, not full speculative content repair. A pointer-only checkpoint cannot reconstruct older link contents overwritten by newer speculative pushes; the CPU still does not wire actual call/return hints or the RAS restoration context from retirement. Those require a separate physical-core integration and acceptance test.

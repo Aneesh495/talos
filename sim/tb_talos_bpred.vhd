@@ -47,6 +47,9 @@ architecture sim of tb_talos_bpred is
     signal ras_pop_val    : std_logic := '0';
     signal ras_pop_addr   : std_logic_vector(31 downto 0);
     signal ras_pop_val_out: std_logic;
+    signal ras_depth : std_logic_vector(4 downto 0);
+    signal ras_restore : std_logic := '0';
+    signal ras_restore_depth : std_logic_vector(4 downto 0) := (others=>'0');
 
 begin
 
@@ -106,9 +109,9 @@ begin
             pop_valid     => ras_pop_val,
             pop_addr      => ras_pop_addr,
             pop_valid_out => ras_pop_val_out,
-            current_tos   => open,
-            restore_valid => '0',
-            restore_tos   => (others => '0')
+            current_tos   => ras_depth,
+            restore_valid => ras_restore,
+            restore_tos   => ras_restore_depth
         );
 
     process
@@ -149,6 +152,53 @@ begin
         wait until rising_edge(clk);
         ras_pop_val <= '0';
         wait until rising_edge(clk);
+
+        -- The physical 16-entry stack must distinguish full from empty.
+        for i in 0 to 15 loop
+            ras_push_val <= '1';
+            ras_push_addr <= std_logic_vector(to_unsigned(16#1000# + 4*i, 32));
+            wait until rising_edge(clk); wait for 1 ns;
+        end loop;
+        ras_push_val <= '0';
+        assert ras_pop_val_out='1' and ras_pop_addr=x"0000103C"
+            report "16-entry RAS became empty or lost its newest return" severity failure;
+        assert unsigned(ras_depth)=16 report "Full depth checkpoint ambiguous" severity failure;
+        ras_pop_val<='1';wait until rising_edge(clk);wait for 1 ns;ras_pop_val<='0';
+        ras_restore_depth<=std_logic_vector(to_unsigned(16,5));ras_restore<='1';
+        wait until rising_edge(clk);wait for 1 ns;ras_restore<='0';
+        assert unsigned(ras_depth)=16 and ras_pop_addr=x"0000103C" report "Full-depth pointer restore failed" severity failure;
+        for i in 15 downto 0 loop
+            assert ras_pop_val_out='1' and ras_pop_addr=std_logic_vector(to_unsigned(16#1000# + 4*i,32))
+                report "RAS full-depth LIFO order mismatch" severity failure;
+            ras_pop_val <= '1';
+            wait until rising_edge(clk); wait for 1 ns;
+        end loop;
+        ras_pop_val <= '0';
+        assert ras_pop_val_out='0' report "RAS did not empty after 16 pops" severity failure;
+
+        -- A coroutine-style pop/push on an empty stack still pushes the link.
+        ras_pop_val <= '1'; ras_push_val <= '1'; ras_push_addr<=x"00002004";
+        wait until rising_edge(clk); wait for 1 ns;
+        ras_pop_val <= '0'; ras_push_val <= '0';
+        assert ras_pop_val_out='1' and ras_pop_addr=x"00002004"
+            report "Simultaneous empty pop/push dropped the return link" severity failure;
+        ras_pop_val <= '1'; wait until rising_edge(clk); wait for 1 ns; ras_pop_val<='0';
+
+        -- Overflow retains the most recent 16 return addresses.
+        for i in 0 to 16 loop
+            ras_push_val <= '1';
+            ras_push_addr <= std_logic_vector(to_unsigned(16#3000# + 4*i,32));
+            wait until rising_edge(clk); wait for 1 ns;
+        end loop;
+        ras_push_val <= '0';
+        for i in 16 downto 1 loop
+            assert ras_pop_val_out='1' and ras_pop_addr=std_logic_vector(to_unsigned(16#3000# + 4*i,32))
+                report "RAS overflow did not retain the most recent 16 links" severity failure;
+            ras_pop_val <= '1';
+            wait until rising_edge(clk); wait for 1 ns;
+        end loop;
+        ras_pop_val <= '0';
+        assert ras_pop_val_out='0' report "RAS overflow recovery left phantom links" severity failure;
 
         -- 3. Test Gshare Resolution
         gshare_resolve_val <= '1';

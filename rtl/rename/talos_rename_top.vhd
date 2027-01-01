@@ -24,7 +24,7 @@ entity talos_rename_top is
 
         -- Current Branch Predictor Context for Checkpointing
         current_ghr         : in  std_logic_vector(9 downto 0);
-        current_tos         : in  std_logic_vector(3 downto 0);
+        current_tos         : in  std_logic_vector(4 downto 0);
 
         -- Common Data Bus Snooping (Ready Bit Updates)
         cdb_bus             : in  cdb_bus_t;

@@ -29,11 +29,11 @@ entity talos_ras is
         pop_valid_out   : out std_logic;
 
         -- Current Speculative TOS Pointer (for branch checkpointing)
-        current_tos     : out std_logic_vector(INDEX_BITS-1 downto 0);
+        current_tos     : out std_logic_vector(INDEX_BITS downto 0);
 
         -- Misprediction Recovery Interface
         restore_valid   : in  std_logic;
-        restore_tos     : in  std_logic_vector(INDEX_BITS-1 downto 0)
+        restore_tos     : in  std_logic_vector(INDEX_BITS downto 0)
     );
 end entity talos_ras;
 
@@ -42,49 +42,51 @@ architecture rtl of talos_ras is
     type stack_array_t is array (0 to DEPTH-1) of std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal stack : stack_array_t := (others => (others => '0'));
 
-    signal tos_ptr : unsigned(INDEX_BITS-1 downto 0) := (others => '0');
+    -- A count distinguishes all DEPTH entries from empty. A modulo
+    -- address alone cannot represent both states.
+    signal occupancy : natural range 0 to DEPTH := 0;
 
 begin
 
-    current_tos <= std_logic_vector(tos_ptr);
+    current_tos <= std_logic_vector(to_unsigned(occupancy, INDEX_BITS+1));
 
-    -- Combinational peek at Top-of-Stack
-    process(tos_ptr, stack)
-        variable peek_idx : integer range 0 to DEPTH-1;
+    process(occupancy, stack)
     begin
-        peek_idx := to_integer(tos_ptr - 1);
-        pop_addr <= stack(peek_idx);
-        if tos_ptr /= 0 then
-            pop_valid_out <= '1';
+        if occupancy=0 then
+            pop_addr<=(others=>'0');
+            pop_valid_out<='0';
         else
-            pop_valid_out <= '0';
+            pop_addr<=stack(occupancy-1);
+            pop_valid_out<='1';
         end if;
     end process;
 
-    -- Stack management process
     process(clk, rst_n)
-        variable next_tos : unsigned(INDEX_BITS-1 downto 0);
+        variable restored : natural;
     begin
-        if rst_n = '0' then
-            tos_ptr <= (others => '0');
-            stack   <= (others => (others => '0'));
+        if rst_n='0' then
+            occupancy<=0;
+            stack<=(others=>(others=>'0'));
         elsif rising_edge(clk) then
-            if restore_valid = '1' then
-                tos_ptr <= unsigned(restore_tos);
-            else
-                next_tos := tos_ptr;
-
-                -- Simultaneous push and pop replaces top entry without changing pointer
-                if push_valid = '1' and pop_valid = '1' then
-                    stack(to_integer(tos_ptr - 1)) <= push_addr;
-                elsif push_valid = '1' then
-                    stack(to_integer(tos_ptr)) <= push_addr;
-                    next_tos := tos_ptr + 1;
-                elsif pop_valid = '1' and tos_ptr /= 0 then
-                    next_tos := tos_ptr - 1;
+            if restore_valid='1' then
+                restored:=to_integer(unsigned(restore_tos));
+                if restored<=DEPTH then occupancy<=restored; end if;
+            elsif push_valid='1' then
+                if pop_valid='1' and occupancy>0 then
+                    -- Coroutine-style replacement of the current top.
+                    stack(occupancy-1)<=push_addr;
+                elsif occupancy<DEPTH then
+                    stack(occupancy)<=push_addr;
+                    occupancy<=occupancy+1;
+                else
+                    -- Keep the newest DEPTH links, discarding the oldest.
+                    for i in 0 to DEPTH-2 loop
+                        stack(i)<=stack(i+1);
+                    end loop;
+                    stack(DEPTH-1)<=push_addr;
                 end if;
-
-                tos_ptr <= next_tos;
+            elsif pop_valid='1' and occupancy>0 then
+                occupancy<=occupancy-1;
             end if;
         end if;
     end process;

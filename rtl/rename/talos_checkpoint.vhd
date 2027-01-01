@@ -18,7 +18,7 @@ entity talos_checkpoint is
         TABLE_BITS   : integer := ARCH_REG_COUNT * PHYS_REG_BITS; -- 32 * 6 = 192
         PREGS        : integer := PHYS_REG_COUNT;                -- 64
         GHR_BITS     : integer := 10;
-        TOS_BITS     : integer := 4
+        TOS_BITS     : integer := 5
     );
     port (
         clk               : in  std_logic;
