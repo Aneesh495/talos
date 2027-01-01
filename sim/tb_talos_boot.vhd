@@ -44,9 +44,11 @@ architecture sim of tb_talos_boot is
         -- Handler at 0x800000D0: capture cause, PC, tval and advance mepc.
         x"342028F3", x"34102973", x"343029F3", x"00490A13",
         x"341A1073", x"30200073", x"00000013", x"00000013",
-        x"07700813", x"00000013", x"00000013");
+        x"07700813",
+        -- Unsupported CSR read, forbidden read-only write, then two legal reads.
+        x"7FF02C73", x"C0001C73", x"C0002AF3", x"C0006B73", x"08800B93", x"00000013");
     constant expected_regs : regnums_t := (1,2,3,4,5,6,7,8,9,10,11,11,10,11,10,11,10,12,2,3,4,5,6,7,9,10,8,
-        13,17,18,19,20,14,17,18,19,20,15,16);
+        13,17,18,19,20,14,17,18,19,20,15,16,17,18,19,20,17,18,19,20,21,22,23);
     constant expected : words_t := (x"80000000", x"80000005", x"00000007", x"8000000C",
         x"8000001C", x"80000020", x"80000021", x"80000030", x"80000032",
         x"00000003", x"00000000", x"00000002", x"00000002",
@@ -55,7 +57,10 @@ architecture sim of tb_talos_boot is
         x"00000037", x"00000033", x"00000033", x"00000033", x"00000000",
         x"800000D0", x"0000000B", x"800000A0", x"00000000", x"800000A4",
         x"00000055", x"00000003", x"800000A8", x"00000000", x"800000AC",
-        x"00000066", x"00000077");
+        x"00000066", x"00000077",
+        x"00000002", x"800000F4", x"00000000", x"800000F8",
+        x"00000002", x"800000F8", x"00000000", x"800000FC",
+        x"00000000", x"00000000", x"00000088");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -92,10 +97,10 @@ begin
         assert branch_seen="111111" report "Missing physical BRAM branch resolution" severity failure;
         assert predicted_backedge report "Backward BNE never exercised a taken front-end prediction" severity failure;
         assert csr_writes=4 report "CSR write count: read-only or wrong-path operation wrote the bank" severity failure;
-        assert trap_csr_writes=3 report "Expected mtvec and two mepc writes" severity failure;
-        assert trap_redirects=4 report "Expected exactly two trap and two MRET redirects" severity failure;
+        assert trap_csr_writes=5 report "Expected mtvec and four mepc writes" severity failure;
+        assert trap_redirects=8 report "Expected exactly four trap and four MRET redirects" severity failure;
         for i in 0 to 5 loop tick; end loop;
-        report "[PASS] tb_talos_boot physical BRAM branch targets and thirty-nine architectural writes including machine scratch and precise trap returns retired";
+        report "[PASS] tb_talos_boot physical BRAM branch targets and fifty architectural writes including illegal CSR traps and legal cycle reads retired";
         stop;
     end process;
     process(clk)
@@ -163,6 +168,10 @@ begin
                 when 1 => assert target=x"800000A4" report "First MRET redirect mismatch" severity failure;
                 when 2 => assert target=x"800000D0" report "EBREAK redirect mismatch" severity failure;
                 when 3 => assert target=x"800000AC" report "Second MRET redirect mismatch" severity failure;
+                when 4 => assert target=x"800000D0" report "Unsupported CSR trap redirect mismatch" severity failure;
+                when 5 => assert target=x"800000F8" report "Third MRET redirect mismatch" severity failure;
+                when 6 => assert target=x"800000D0" report "Read-only CSR trap redirect mismatch" severity failure;
+                when 7 => assert target=x"800000FC" report "Fourth MRET redirect mismatch" severity failure;
                 when others => assert false report "Additional trap redirect" severity failure;
             end case;
             trap_redirects<=trap_redirects+1;
@@ -202,6 +211,8 @@ begin
                         when 0 => assert pkt.imm(11 downto 0)=x"305" and data=x"800000D0" severity failure;
                         when 1 => assert pkt.imm(11 downto 0)=x"341" and data=x"800000A4" severity failure;
                         when 2 => assert pkt.imm(11 downto 0)=x"341" and data=x"800000AC" severity failure;
+                        when 3 => assert pkt.imm(11 downto 0)=x"341" and data=x"800000F8" severity failure;
+                        when 4 => assert pkt.imm(11 downto 0)=x"341" and data=x"800000FC" severity failure;
                         when others => assert false report "Unexpected extra trap CSR write" severity failure;
                     end case;
                     trap_csr_writes<=trap_csr_writes+1;
@@ -221,6 +232,7 @@ begin
         variable values : words_t(0 to PHYS_REG_COUNT-1) := (others=>(others=>'0'));
         variable written : boolean_vector(0 to PHYS_REG_COUNT-1) := (others=>false);
         variable n : natural := 0;
+        variable first_cycle : unsigned(31 downto 0) := (others=>'0');
         procedure check(valid : std_logic; arch, phys : std_logic_vector) is
             variable dest,tag : natural;
         begin
@@ -230,9 +242,16 @@ begin
             if valid='1' and unsigned(arch)/=0 and n<expected'length then
                 dest:=to_integer(unsigned(arch)); tag:=to_integer(unsigned(phys));
                 assert dest=expected_regs(n) and written(tag) report "Unexpected boot retirement register x" & integer'image(dest) & " tag " & integer'image(tag) & " expected x" & integer'image(expected_regs(n)) severity failure;
-                assert values(tag)=expected(n)
+                if dest=21 then
+                    assert unsigned(values(tag))>0 report "cycle read must be positive" severity failure;
+                    first_cycle:=unsigned(values(tag));
+                elsif dest=22 then
+                    assert unsigned(values(tag))>first_cycle report "cycle reads must increase" severity failure;
+                else
+                    assert values(tag)=expected(n)
                     report "Boot retirement x" & integer'image(dest) & " got " & to_hstring(values(tag))
                          & " expected " & to_hstring(expected(n)) severity failure;
+                end if;
                 report "Boot retired x" & integer'image(dest) & " = " & to_hstring(values(tag));
                 n:=n+1;
             end if;
