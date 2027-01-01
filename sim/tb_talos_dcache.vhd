@@ -166,6 +166,26 @@ begin
         assert load_hit_val = '1' and load_hit_data = x"DEADBEEF"
             report "Concurrent redirect suppressed an older retired cache write" severity failure;
 
+        -- Four colliding addresses must occupy all four ways before a
+        -- fifth line is allowed to evict the oldest resident.
+        load_req_val <= '0';
+        for n in 1 to 3 loop
+            refill_wr_addr <= std_logic_vector(unsigned'(x"80001000") + n*16#800#);
+            refill_wr_data(31 downto 0) <= std_logic_vector(to_unsigned(n,32));
+            refill_wr_val <= '1'; wait until rising_edge(clk);
+            refill_wr_val <= '0'; wait until rising_edge(clk);
+        end loop;
+        load_req_val <= '1';
+        for n in 0 to 3 loop
+            load_addr <= std_logic_vector(unsigned'(x"80001000") + n*16#800#);
+            wait for 1 ns;
+            assert load_hit_val = '1' report "Four congruent lines did not occupy four distinct ways" severity failure;
+            if n=0 then
+                assert load_hit_data=x"DEADBEEF" report "Premature dirty victim replacement" severity failure;
+            else
+                assert load_hit_data=std_logic_vector(to_unsigned(n,32)) severity failure;
+            end if;
+        end loop;
         report "[PASS] tb_talos_dcache verification successful.";
         std.env.stop;
     end process;

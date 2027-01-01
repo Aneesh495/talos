@@ -65,7 +65,7 @@ begin
                 exit when arvalid = '1'; tick;
             end loop;
             assert arvalid='1' and araddr=std_logic_vector(to_unsigned(base,32)) and arlen=x"07"
-                report "Expected aligned eight-beat read" severity failure;
+                report "Expected aligned eight-beat read at " & integer'image(base) & ", got " & to_hstring(araddr) severity failure;
             tick;
             for beat in 0 to 7 loop
                 rvalid <= '1'; rdata <= word_at(base,beat);
