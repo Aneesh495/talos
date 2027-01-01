@@ -51,7 +51,7 @@ architecture rtl of talos_axi4_xbar is
     signal rd_prot, wr_prot : std_logic_vector(2 downto 0) := (others=>'0');
     signal rd_left, wr_left : natural range 0 to 255 := 0;
     signal wr_word : std_logic_vector(31 downto 0) := (others=>'0');
-    signal rd_error, wr_error : std_logic_vector(1 downto 0) := AXI4_RESP_DECERR;
+    signal rd_error_resp, wr_error : std_logic_vector(1 downto 0) := AXI4_RESP_DECERR;
     signal lite_aw_done, lite_w_done : std_logic := '0';
     signal lite_r, lite_b : axil_s2m_t;
     signal ar_route, aw_route : route_t;
@@ -121,7 +121,7 @@ begin
                     upstream.rresp:=lite_r.rresp; upstream.rvalid:=lite_r.rvalid;
                     if rd_left=0 then upstream.rlast:='1'; end if;
                 when RD_ERROR =>
-                    upstream.rid:=rd_id; upstream.rresp:=rd_error; upstream.rvalid:='1';
+                    upstream.rid:=rd_id; upstream.rresp:=rd_error_resp; upstream.rvalid:='1';
                     if rd_left=0 then upstream.rlast:='1'; end if;
             end case;
             case wr_state is
@@ -175,7 +175,7 @@ begin
     begin
         if rst_n='0' then
             rd_state<=RD_IDLE; rd_route<=NO_ROUTE; rd_addr<=(others=>'0');
-            rd_id<=(others=>'0'); rd_left<=0; rd_prot<=(others=>'0'); rd_error<=AXI4_RESP_DECERR;
+            rd_id<=(others=>'0'); rd_left<=0; rd_prot<=(others=>'0'); rd_error_resp<=AXI4_RESP_DECERR;
             wr_state<=WR_IDLE; wr_route<=NO_ROUTE; wr_addr<=(others=>'0');
             wr_id<=(others=>'0'); wr_left<=0; wr_prot<=(others=>'0'); wr_word<=(others=>'0');
             wr_error<=AXI4_RESP_DECERR; lite_aw_done<='0'; lite_w_done<='0';
@@ -190,12 +190,12 @@ begin
                             when ROM_ROUTE =>
                                 if rom_read_ok(s_axi_m2s.araddr,s_axi_m2s.arlen,s_axi_m2s.arsize,s_axi_m2s.arburst,s_axi_m2s.arlock) then
                                     rd_state<=RD_LITE_ISSUE;
-                                else rd_state<=RD_ERROR; rd_error<=AXI4_RESP_SLVERR; end if;
+                                else rd_state<=RD_ERROR; rd_error_resp<=AXI4_RESP_SLVERR; end if;
                             when UART_ROUTE | TIMER_ROUTE =>
                                 if lite_ok(s_axi_m2s.araddr,s_axi_m2s.arlen,s_axi_m2s.arsize,s_axi_m2s.arburst,s_axi_m2s.arlock) then
                                     rd_state<=RD_LITE_ISSUE;
-                                else rd_state<=RD_ERROR; rd_error<=AXI4_RESP_SLVERR; end if;
-                            when NO_ROUTE => rd_state<=RD_ERROR; rd_error<=AXI4_RESP_DECERR;
+                                else rd_state<=RD_ERROR; rd_error_resp<=AXI4_RESP_SLVERR; end if;
+                            when NO_ROUTE => rd_state<=RD_ERROR; rd_error_resp<=AXI4_RESP_DECERR;
                         end case;
                     end if;
                 when RD_RAM =>
