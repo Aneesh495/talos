@@ -10,6 +10,7 @@ use ieee.numeric_std.all;
 
 library work;
 use work.talos_pkg.all;
+use work.talos_rv32_pkg.all;
 
 entity talos_rob is
     generic (
@@ -83,6 +84,7 @@ entity talos_rob is
         trap_epc            : out std_logic_vector(ADDR_WIDTH-1 downto 0);
         trap_tval           : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
         mem_fault_addr      : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        instr_fault_addr    : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
         -- Branch Misprediction Redirect
         mispred_val         : out std_logic;
@@ -227,6 +229,9 @@ begin
                             -- valid exception receipt and retained by ROB.
                             if c=3 and cdb_bus(c).exception='1' then
                                 next_rob(cdb_idx).exc_tval := mem_fault_addr;
+                            elsif c=0 and cdb_bus(c).exception='1' and
+                                  cdb_bus(c).exc_cause=CAUSE_INSTR_ADDR_MISALIGN then
+                                next_rob(cdb_idx).exc_tval := instr_fault_addr;
                             else
                                 next_rob(cdb_idx).exc_tval := (others=>'0');
                             end if;

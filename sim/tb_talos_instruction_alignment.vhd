@@ -16,6 +16,7 @@ architecture sim of tb_talos_instruction_alignment is
     signal rom_m, uart_m, timer_m : axil_m2s_t;
     signal rom_s : axil_s2m_t;
     signal done : boolean := false;
+    signal alignment_faults : natural := 0;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
     -- Literal RV32I: an untaken halfword-target branch does not fault;
@@ -108,7 +109,8 @@ begin
         assert fabric_s.bvalid='1' and fabric_s.bid=x"A" and fabric_s.bresp=AXI4_RESP_OKAY severity failure;
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
         for i in 0 to 3200 loop exit when done; tick; end loop;
-        assert done report "Physical core did not retire instruction-alignment handlers and resumed load" severity failure;
+        assert done report "Physical core did not retire instruction-alignment handlers and resumed control flow" severity failure;
+        assert alignment_faults=3 report "Expected exactly three instruction-alignment CDB exceptions" severity failure;
         for i in 0 to 10 loop tick; end loop;
         report "[PASS] tb_talos_instruction_alignment three precise taken instruction-address traps, preserved link, untaken and aligned control transfers";
         stop;
@@ -156,6 +158,11 @@ begin
         if core_rst='1' then
             assert not ((commit0='1' and store0='1') or (commit1='1' and store1='1'))
                 report "Control-flow fixture retired a store" severity failure;
+            if broadcasts(0).valid='1' and broadcasts(0).exception='1' and broadcasts(0).exc_cause="00000" then
+                assert unsigned(broadcasts(0).phys_tag)=0
+                    report "Exceptional control transfer broadcast a link destination" severity failure;
+                alignment_faults<=alignment_faults+1;
+            end if;
             for channel in broadcasts'range loop
                 if broadcasts(channel).valid='1' and unsigned(broadcasts(channel).phys_tag)/=0 then
                     values(to_integer(unsigned(broadcasts(channel).phys_tag))):=broadcasts(channel).value;

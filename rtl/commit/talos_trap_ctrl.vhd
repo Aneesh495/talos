@@ -65,7 +65,8 @@ begin
             if rob_trap_cause = CAUSE_ECALL_M_MODE or rob_trap_cause = CAUSE_BREAKPOINT or
                rob_trap_cause = CAUSE_ILLEGAL_INSTR then
                 trap_fire_tval <= (others => '0');
-            elsif rob_trap_cause = CAUSE_LOAD_ADDR_MISALIGN or rob_trap_cause = CAUSE_LOAD_ACCESS_FAULT or
+            elsif rob_trap_cause = CAUSE_INSTR_ADDR_MISALIGN or
+                  rob_trap_cause = CAUSE_LOAD_ADDR_MISALIGN or rob_trap_cause = CAUSE_LOAD_ACCESS_FAULT or
                   rob_trap_cause = CAUSE_STORE_ADDR_MISALIGN or rob_trap_cause = CAUSE_STORE_ACCESS_FAULT then
                 trap_fire_tval <= rob_trap_tval;
             else
