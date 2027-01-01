@@ -159,6 +159,7 @@ package talos_pkg is
         pred_taken  : std_logic;
         pred_target : std_logic_vector(ADDR_WIDTH-1 downto 0);
         is_rvc      : std_logic;
+        instr_fault : std_logic;
     end record fetch_pkt_t;
 
     type fetch_bundle_t is array (0 to FETCH_WIDTH-1) of fetch_pkt_t;
@@ -169,7 +170,8 @@ package talos_pkg is
         instr       => (others => '0'),
         pred_taken  => '0',
         pred_target => (others => '0'),
-        is_rvc      => '0'
+        is_rvc      => '0',
+        instr_fault => '0'
     );
 
     -- -------------------------------------------------------------------------
@@ -201,6 +203,7 @@ package talos_pkg is
         pred_taken  : std_logic;
         pred_target : std_logic_vector(ADDR_WIDTH-1 downto 0);
         illegal_op  : std_logic;
+        instr_fault : std_logic;
     end record decode_pkt_t;
 
     type decode_bundle_t is array (0 to ISSUE_WIDTH-1) of decode_pkt_t;
@@ -230,7 +233,8 @@ package talos_pkg is
         has_dest    => '0',
         pred_taken  => '0',
         pred_target => (others => '0'),
-        illegal_op  => '0'
+        illegal_op  => '0',
+        instr_fault => '0'
     );
 
     -- -------------------------------------------------------------------------
@@ -268,6 +272,7 @@ package talos_pkg is
         pred_taken   : std_logic;
         pred_target  : std_logic_vector(ADDR_WIDTH-1 downto 0);
         illegal_op   : std_logic;
+        instr_fault  : std_logic;
     end record rename_pkt_t;
 
     type rename_bundle_t is array (0 to ISSUE_WIDTH-1) of rename_pkt_t;
@@ -303,7 +308,8 @@ package talos_pkg is
         is_csr       => '0',
         pred_taken   => '0',
         pred_target  => (others => '0'),
-        illegal_op   => '0'
+        illegal_op   => '0',
+        instr_fault  => '0'
     );
 
     -- -------------------------------------------------------------------------

@@ -280,10 +280,11 @@ begin
         (rs_alu_iss_pkt0.is_branch = '1' or rs_alu_iss_pkt0.is_jump = '1') and
         br_act_taken = '1' and br_act_target(1 downto 0) /= "00" else '0';
     alu0_exception <= rs_alu_iss_pkt0.illegal_op or csr_access_illegal or
-        system_ecall or system_ebreak or branch_misaligned;
+        system_ecall or system_ebreak or branch_misaligned or rs_alu_iss_pkt0.instr_fault;
     -- An exceptional jump is a ROB receipt, not a link-register write.
-    alu0_cdb_tag <= (others=>'0') when branch_misaligned = '1' else rs_alu_iss_pkt0.rd_phys;
-    alu0_cause <= CAUSE_ILLEGAL_INSTR when rs_alu_iss_pkt0.illegal_op = '1' or csr_access_illegal = '1' else
+    alu0_cdb_tag <= (others=>'0') when branch_misaligned = '1' or rs_alu_iss_pkt0.instr_fault = '1' else rs_alu_iss_pkt0.rd_phys;
+    alu0_cause <= CAUSE_INSTR_ACCESS_FAULT when rs_alu_iss_pkt0.instr_fault = '1' else
+                  CAUSE_ILLEGAL_INSTR when rs_alu_iss_pkt0.illegal_op = '1' or csr_access_illegal = '1' else
                   CAUSE_ECALL_M_MODE when system_ecall = '1' else
                   CAUSE_BREAKPOINT when system_ebreak = '1' else
                   CAUSE_INSTR_ADDR_MISALIGN when branch_misaligned = '1' else

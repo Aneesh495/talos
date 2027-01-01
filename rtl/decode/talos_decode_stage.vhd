@@ -46,6 +46,7 @@ begin
             instr       => fetch_bundle(0).instr,
             pred_taken  => fetch_bundle(0).pred_taken,
             pred_target => fetch_bundle(0).pred_target,
+            instr_fault => fetch_bundle(0).instr_fault,
             dec_pkt     => raw_dec0
         );
 
@@ -56,6 +57,7 @@ begin
             instr       => fetch_bundle(1).instr,
             pred_taken  => fetch_bundle(1).pred_taken,
             pred_target => fetch_bundle(1).pred_target,
+            instr_fault => fetch_bundle(1).instr_fault,
             dec_pkt     => raw_dec1
         );
 
@@ -66,10 +68,10 @@ begin
             pop_count_i <= 0;
         elsif raw_dec0.valid = '0' then
             pop_count_i <= 0;
-        elsif raw_dec0.is_branch = '1' or raw_dec0.is_jump = '1' or raw_dec0.is_csr = '1' then
+        elsif raw_dec0.is_branch = '1' or raw_dec0.is_jump = '1' or raw_dec0.is_csr = '1' or raw_dec0.instr_fault = '1' then
             -- Branch, Jump, or CSR serializes execution: only consume Way 0
             pop_count_i <= 1;
-        elsif raw_dec1.valid = '1' and raw_dec1.is_csr = '1' then
+        elsif raw_dec1.valid = '1' and (raw_dec1.is_csr = '1' or raw_dec1.instr_fault = '1') then
             -- A CSR must enter rename/dispatch alone even when fetched in Way 1.
             pop_count_i <= 1;
         elsif raw_dec1.valid = '1' and raw_dec0.fu_type = raw_dec1.fu_type and

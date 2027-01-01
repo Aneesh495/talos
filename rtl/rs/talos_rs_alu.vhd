@@ -101,7 +101,7 @@ begin
                     f0 := true;
                 elsif not f1 then
                     -- ALU1 only executes non-branch instructions
-                    if rs_entries(i).fu_type /= FU_BRANCH and rs_entries(i).fu_type /= FU_CSR then
+                    if rs_entries(i).fu_type /= FU_BRANCH and rs_entries(i).fu_type /= FU_CSR and rs_entries(i).instr_fault = '0' then
                         i1 := i;
                         f1 := true;
                     end if;
