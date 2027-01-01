@@ -15,3 +15,27 @@ The core fixture retires 24 exact architectural writes from a literal program, i
 The data cache line stores little-endian beat i at bits [32i+31:32i]. The MSHR remembers both the word index and byte offset; hit and refill paths use the same shift/extension function for naturally aligned byte and halfword loads. A stable local offer captures address and MSHR ID before the arbiter can stall; the burst retains its ID until the last beat. This prevents the next pending request from receiving another line's result. The fixture exercises overlapping distinct misses, not general same-line miss coalescing or unlimited outstanding load capacity.
 
 This verifies a bounded deterministic instruction sequence, not full ISA compatibility, misaligned or failed AXI response exception delivery, branch/trap recovery, store ordering, dirty eviction correctness, timing performance, physical FPGA synthesis, or execution of all software benchmarks.
+
+## Physical branch and predicted-fetch acceptance
+
+The ROM/interconnect/BRAM regression preloads a literal 24-word instruction
+image through real AXI writes, releases reset, and checks the actual
+architectural retirement sequence. It contains a taken BEQ, untaken BNE,
+JAL and JALR with subsequent link-register dependencies, and a three-iteration
+backward BNE loop which rewrites its two destination registers on each
+iteration. Three skipped sentinel instructions must never retire.
+
+A two-word cache response does not imply both words belong to a taken
+prediction. If lane zero predicts a taken branch, PC generation advances to
+the predicted target and the FIFO accepts only lane zero. Its adjacent
+sequential word is not on the predicted path. Otherwise the first and any
+valid second cache word follow the existing sequential acceptance path.
+The fetch-consumption count uses that same lane-valid condition.
+
+The backward loop checks both predicted-taken lane suppression and eighteen
+literal register writes, including the final loop exit value; the prior
+implementation accepted a fall-through word on a correctly predicted
+backedge and retired x12 before the third x11 update. This is a bounded
+architectural sequence and does not establish prediction accuracy,
+dual-lane branch prediction, all checkpoint history, full ISA support,
+or hardware frequency/timing.
