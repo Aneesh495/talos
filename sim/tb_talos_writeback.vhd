@@ -195,10 +195,39 @@ begin
             assert count=3 report "Expected three distinct same-line load receipts; got " & integer'image(count) severity failure;
             report "One read burst completed three original load targets after warm-hit CDB collision";
         end procedure;
+        procedure late_join_target is
+        begin
+            tag <= "100111"; issue_load(16#A60#,27);
+            for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
+            assert arvalid='1' and araddr=x"00000A60" severity failure;
+            tick;
+            for beat in 0 to 7 loop
+                rvalid <= '1'; rdata <= word_at(16#A60#,beat);
+                if beat=7 then
+                    rlast <= '1'; al <= '1'; rob <= "11100"; tag <= "101000";
+                    addr <= x"00000A64"; op <= MEM_LW;
+                end if;
+                assert cv='0' and rready='1' severity failure;
+                tick;
+            end loop;
+            rvalid <= '0'; rlast <= '0'; al <= '0'; agu <= '1'; tick; agu <= '0';
+            assert cv='1' and ci="11011" and ct="100111" and cd=word_at(16#A60#,0)
+                report "Primary load completion missing at refill publication" severity failure;
+            tick;
+            assert cv='1' and ci="11100" and ct="101000" and cd=word_at(16#A60#,1)
+                report "Load joining cache-install edge lost its receipt" severity failure;
+            tick;
+            for n in 0 to 10 loop
+                assert arvalid='0' and cv='0' report "Late join generated duplicate fetch or receipt" severity failure;
+                tick;
+            end loop;
+            report "Load arriving in cache installation window joined exact response line";
+        end procedure;
     begin
         tick; tick; rst_n <= '1'; tick;
         cold_load(16#C00#,26);
         same_line_targets;
+        late_join_target;
         -- First write to a cold line: refill clean bytes, then commit exactly once.
         cold_store_issue(16#10C#,2,MEM_SW,x"DEADBEEF");
         serve_store(16#100#,2);

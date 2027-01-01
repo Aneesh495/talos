@@ -91,6 +91,8 @@ architecture rtl of talos_mshr is
     signal merge_idx     : integer range 0 to DEPTH-1;
     signal response_active : boolean;
     signal response_idx : integer range 0 to DEPTH-1;
+    signal response_held : std_logic := '0';
+    signal held_idx : integer range 0 to DEPTH-1 := 0;
     signal response_line : std_logic_vector(LINE_SIZE_BITS-1 downto 0) := (others => '0');
     signal response_addr : std_logic_vector(ADDR_WIDTH-1 downto 5) := (others => '0');
     signal install_window : std_logic := '0';
@@ -146,6 +148,10 @@ begin
                 found := true; idx := i;
             end if;
         end loop;
+        if response_held = '1' then
+            idx := held_idx;
+            found := entries(idx).valid = '1' and entries(idx).ready = '1';
+        end if;
         response_active <= found;
         response_idx <= idx;
         word_index := to_integer(unsigned(entries(idx).word_offset));
@@ -191,6 +197,8 @@ begin
             response_line <= (others => '0');
             response_addr <= (others => '0');
             install_window <= '0';
+            response_held <= '0';
+            held_idx <= 0;
             cache_wr_val <= '0';
             cache_wr_addr <= (others => '0');
             cache_wr_data <= (others => '0');
@@ -198,14 +206,23 @@ begin
             cache_wr_val <= '0';
             install_window <= '0';
             if flush = '1' then
+                response_held <= '0';
                 for i in 0 to DEPTH-1 loop
                     entries(i).valid <= '0';
                     entries(i).ready <= '0';
                 end loop;
             else
-                if response_active and cdb_ready = '1' then
-                    entries(response_idx).valid <= '0';
-                    entries(response_idx).ready <= '0';
+                if response_active then
+                    if cdb_ready = '1' then
+                        entries(response_idx).valid <= '0';
+                        entries(response_idx).ready <= '0';
+                        response_held <= '0';
+                    else
+                        response_held <= '1';
+                        held_idx <= response_idx;
+                    end if;
+                else
+                    response_held <= '0';
                 end if;
 
                 if axi_req_val = '1' and axi_req_ready = '1' then
