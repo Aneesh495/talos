@@ -56,7 +56,7 @@ The data cache has 64 sets, four ways and eight 32-bit words per 32-byte line (8
 
 For each set, the three replacement bits encode a root (bit 0), left child (bit 1), and right child (bit 2). Root selects an eligible subtree and its child selects a way. On refill, the selected path is marked recently used by directing the next victim search to the opposite subtree and child, preserving the other child. With initially zero bits and no hit updates the four initial refill choices are 3, 1, 2, 0; only the fifth refill revisits way 3. The tree currently updates on refill, not every load hit. Native regression checks that four congruent lines remain resident before a fifth replaces a way.
 
-Stores currently require a resident line and natural alignment for word/halfword operations. A cold store raises a scoped access-fault receipt instead of silently writing or allocating. Full write allocation and complete architectural exception handling remain future work.
+Stores require natural alignment for word/halfword operations. Under the integrated core's serialized store contract, a cold store captures the AGU operands, fetches a clean backing line, and completes the original LSQ entry only after installation; the actual masked data write still occurs only at ROB retirement. Failed read bursts produce a scoped store access-fault receipt. See [cold-store allocation](cold-store-allocation.md); general nonblocking store scheduling and complete architectural exception handling remain future work.
 
 ## 4. Dirty victim ownership and AXI write burst
 

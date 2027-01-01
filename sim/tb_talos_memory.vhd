@@ -17,7 +17,7 @@ architecture sim of tb_talos_memory is
     signal rom_s : axil_s2m_t;
     signal boot_fetch, done : boolean := false;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
-    constant program : words_t := (x"10008113", x"00012183", x"05500213", x"004100A3",
+    constant program : words_t := (x"10008113", x"05000193", x"00518213", x"004100A3",
         x"00012283", x"80001337", x"90032383", x"0003A403",
         x"00042483", x"0004A503", x"00052583", x"0005A603",
         x"00062683", x"00000013", x"00000013", x"00000013");
@@ -25,7 +25,7 @@ architecture sim of tb_talos_memory is
         x"D1D2D3D4", x"E1E2E3E4", x"F1F2F3F4", x"01020304");
     constant written_line : words_t := (x"11225544", x"A1A2A3A4", x"B1B2B3B4", x"C1C2C3C4",
         x"D1D2D3D4", x"E1E2E3E4", x"F1F2F3F4", x"01020304");
-    constant expected : words_t := (x"80000000",x"80000100",x"11223344",x"00000055",
+    constant expected : words_t := (x"80000000",x"80000100",x"00000050",x"00000055",
         x"11225544",x"80001000",x"80001100",x"80001900",x"80002100",x"80002900",
         x"80003100",x"80000100",x"11225544");
     signal writeback_done : boolean := false;
@@ -82,7 +82,7 @@ begin
         assert done report "Physical memory program did not retire all writes" severity failure;
         assert writeback_done and line_reads=2
             report "Missing physical dirty writeback or subsequent reload" severity failure;
-        report "[PASS] tb_talos_memory real BRAM byte store, eight-beat dirty eviction and reload";
+        report "[PASS] tb_talos_memory real BRAM cold byte store, eight-beat dirty eviction and reload";
         stop;
     end process;
 

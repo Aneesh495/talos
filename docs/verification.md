@@ -40,7 +40,7 @@ The test suite in `sim/` contains 15 dedicated self-checking VHDL testbenches co
 
 | Testbench | Target Module | Scope of Verification |
 |:---|:---|:---|
-| `tb_talos_writeback.vhd` | `talos_mem_top.vhd` | Two eight-beat dirty victims; AW-first and W-first stalls, exact data and WLAST, successful and failed B, redirect preservation. |
+| `tb_talos_writeback.vhd` | `talos_mem_top.vhd` | Cold word/byte/halfword allocation, delayed AR/R, a failed read, redirect with reused ROB identity; two eight-beat dirty victims, independent AW/W stalls and successful/failed B. |
 | `tb_talos_axi_read.vhd` | `talos_axi4_master.vhd` | Stalled read address arbitration and accepted final-beat ownership. |
 | `tb_talos_pkg.vhd` | `talos_pkg.vhd` | Type definitions, record pack/unpack, bitfield slicing, encoding constants. |
 | `tb_talos_fifo.vhd` | `talos_fifo.vhd` | Dual-port FIFO, full/empty flag transitions, wrap-around pointers, simultaneous read/write. |
@@ -51,7 +51,7 @@ The test suite in `sim/` contains 15 dedicated self-checking VHDL testbenches co
 | `tb_talos_rename.vhd` | `talos_rename.vhd`, `talos_rat.vhd`, `talos_free_list.vhd`, `talos_checkpoint.vhd` | Speculative RAT allocation, intra-cycle RAW forwarding between dual instructions, snapshot checkpoint restore. |
 | `tb_talos_rs.vhd` | `talos_rs_alu.vhd`, `talos_rs_mem.vhd`, `talos_rs_muldiv.vhd`, `talos_rs_fpu.vhd` | Distributed RS entry allocation, CDB operand wakeup, oldest-first grant arbitration. |
 | `tb_talos_rob.vhd` | `talos_rob.vhd` | Circular buffer index management, speculative state tracking, dual-way in-order retirement, exception squashing. |
-| `tb_talos_lsq.vhd` | `talos_lsq.vhd` | Matching-address forwarding, committed store receipts, queue reuse, redirect preservation and cold/misaligned store fault checks. |
+| `tb_talos_lsq.vhd` | `talos_lsq.vhd` | Matching-address forwarding, committed store receipts, queue reuse, redirect preservation, cold-store wait and misaligned-store fault checks. |
 | `tb_talos_dcache.vhd` | `talos_dcache.vhd`, `talos_mshr.vhd` | Four congruent resident lines, subword load lanes, retired store/redirect, stalled copied victim and accepted refill. |
 | `tb_talos_core.vhd` | `talos_core.vhd` | 25 addressed RV32IM destination writes, five data refills, and committed warmed store/readback checks. |
 | `tb_talos_soc.vhd` | `talos_soc.vhd` | Bounded SoC smoke fixture; not complete UART/timer/software acceptance. |

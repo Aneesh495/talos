@@ -247,7 +247,7 @@ begin
             wait for 1 ns;
         end loop;
 
-        -- Aligned cold store: explicit access fault, not a fake successful write.
+        -- Aligned cold store waits for refill, with no pre-retirement write.
         fault_alloc <= '1';
         wait until rising_edge(clk);
         fault_alloc <= '0';
@@ -255,11 +255,12 @@ begin
         wait until rising_edge(clk);
         fault_issue <= '0';
         wait for 1 ns;
-        assert fault_cdb_val = '1' and fault_cdb_exc = '1' and fault_cdb_tag = "000000" and
-               fault_cdb_idx = "00001" and fault_cdb_cause = "00111"
-            report "Cold store must fail closed instead of retiring successfully" severity failure;
+        assert fault_cdb_val = '0'
+            report "Cold store must wait for backing bytes before completing" severity failure;
         assert fault_awvalid = '0' and fault_wvalid = '0' severity failure;
 
+        -- Kill the pending allocation before issuing a distinct misaligned store.
+        flush <= '1'; wait until rising_edge(clk); flush <= '0';
         fault_idx <= "00010";
         fault_address <= x"80003001";
         fault_alloc <= '1';
