@@ -197,6 +197,8 @@ architecture rtl of talos_core is
     signal dcache_wvalid      : std_logic;
     signal dcache_wready      : std_logic;
     signal dcache_bvalid      : std_logic;
+    signal dcache_bresp       : std_logic_vector(1 downto 0);
+    signal writeback_fault    : std_logic;
     signal dcache_bready      : std_logic;
 
     -- Commit Retirement Signals
@@ -660,7 +662,9 @@ begin
             m_axi_wvalid        => dcache_wvalid,
             m_axi_wready        => dcache_wready,
             m_axi_bvalid        => dcache_bvalid,
-            m_axi_bready        => dcache_bready
+            m_axi_bresp         => dcache_bresp,
+            m_axi_bready        => dcache_bready,
+            writeback_fault     => writeback_fault
         );
 
     -- 18. Commit Subsystem (ROB + CSR Bank + Trap Arbiter)
@@ -768,6 +772,7 @@ begin
             dcache_wvalid  => dcache_wvalid,
             dcache_wready  => dcache_wready,
             dcache_bvalid  => dcache_bvalid,
+            dcache_bresp   => dcache_bresp,
             dcache_bready  => dcache_bready,
             m_axi_m2s      => m_axi_m2s,
             m_axi_s2m      => m_axi_s2m

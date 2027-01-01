@@ -98,7 +98,7 @@ The RTL targets RV32IMF and machine-mode CSRs. The native integration oracle cur
 | **Floating-Point Unit** | IEEE-754 Single | RTL arithmetic units and decoder; full IEEE-754 conformance not established. |
 | **Load-Store Queues** | 16 LQ / 16 SQ Entries | Decoupled queues and a basic matching-address store-forwarding path; general age/byte ordering is not verified. |
 | **Memory Disambiguation** | Speculative Tracking | Experimental violation logic; the core conservatively serializes stores around retirement. |
-| **L1 Data Cache** | 8 KB, 4-Way Set-Assoc | 32-byte line, pseudo-LRU replacement tree, write-back with write-allocate. |
+| **L1 Data Cache** | 8 KB, 4-Way Set-Assoc | 32-byte line, refill-driven pseudo-LRU tree, buffered dirty writeback; cold stores fault. |
 | **MSHR Bank** | 4 Non-Blocking Entries | Supports hit-under-miss and miss-under-miss concurrency with secondary miss merging. |
 | **L1 Instruction Cache** | 8 KB, 2-Way Set-Assoc | 32-byte line, burst refill FSM interfacing system memory over AXI4. |
 | **System Interconnect** | AXI4-Full / AXI4-Lite | Full burst master for cache refills; crossbar routing to Boot ROM, SRAM, 16550 UART, and CLINT. |
@@ -172,7 +172,7 @@ talos/
 
 ## Verification and Test Results
 
-The standard GitHub Actions workflow builds the C++ reference, analyzes and executes 14 NVC VHDL testbenches, and runs the trace-differ unit tests. The native core fixture checks 25 architectural destination writes from a real address-indexed RV32IM ROM across three instruction cache lines and five data-line refills, including dependent cache hits, aligned subword loads and overlapping distinct misses, and an aligned computed store to a warmed cache line with committed write and readback checks. Store dispatch drains older ROB entries and younger memory waits for cache publication; cold-store allocation, dirty eviction/writeback and general memory ordering remain incomplete. The independent retirement oracle checks destination register and value, and the multiply/divide unit tests check simultaneous completion tags. See the [verification workflow](https://github.com/Aneesh495/talos/actions/workflows/verification.yml) for current results and [retirement and issue invariants](docs/retirement_and_issue.md) for exact coverage.
+The standard GitHub Actions workflow builds the C++ reference, analyzes and executes 15 NVC VHDL testbenches, and runs the trace-differ unit tests. The native core fixture checks 25 architectural destination writes from a real address-indexed RV32IM ROM across three instruction cache lines and five data-line refills, including dependent cache hits, aligned subword loads and overlapping distinct misses, and an aligned computed store to a warmed cache line with committed write and readback checks. Store dispatch drains older ROB entries and younger memory waits for cache publication; cold-store allocation and general memory ordering remain incomplete. A separate memory-top regression verifies two complete dirty-victim AXI bursts, independent channel stalls and retained victim ownership on an error response; it does not establish full SoC writeback or architectural machine-check recovery. The independent retirement oracle checks destination register and value, and the multiply/divide unit tests check simultaneous completion tags. See the [verification workflow](https://github.com/Aneesh495/talos/actions/workflows/verification.yml) for current results and [retirement and issue invariants](docs/retirement_and_issue.md) for exact coverage.
 
 ## Benchmark and synthesis status
 
@@ -193,7 +193,7 @@ The bare-metal benchmark sources are included as development workloads. The C++ 
 git clone https://github.com/Aneesh495/talos.git
 cd talos
 
-# Execute all 14 testbenches through the automated runner
+# Execute all 15 testbenches through the automated runner
 python3 tools/harness/runner.py --suite=all
 ```
 

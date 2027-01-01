@@ -57,6 +57,7 @@ entity talos_dcache is
         refill_wr_val   : in  std_logic;
         refill_wr_addr  : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
         refill_wr_data  : in  std_logic_vector(LINE_SIZE_BITS-1 downto 0);
+        refill_wr_ready : out std_logic := '0';
 
         -- Evicted Dirty Line Write-Back (to AXI4 Master)
         evict_wr_val    : out std_logic;
@@ -196,6 +197,10 @@ begin
         end if;
     end process;
 
+    -- The registered victim is a one-entry ownership buffer. Refills must
+    -- hold their request until ready; an old victim is never overwritten.
+    refill_wr_ready <= '1' when evict_wr_val = '0' or evict_wr_ready = '1' else '0';
+
     -- Cache Storage Updates (Store Commit, Line Refills, Dirty Evictions)
     process(clk, rst_n)
         variable victim_way : integer range 0 to WAYS-1;
@@ -217,7 +222,7 @@ begin
             -- A pipeline redirect discards speculative refill traffic, not
             -- architectural data. A committed store remains authoritative
             -- even when its registered write coincides with a redirect.
-            evict_wr_val <= '0';
+            if evict_wr_ready = '1' then evict_wr_val <= '0'; end if;
 
                 -- 1. APPLY STORE COMMIT (Write-Back into matching line)
                 if store_commit_val = '1' then
@@ -234,7 +239,7 @@ begin
                 end if;
 
                 -- 2. APPLY REFILLED LINE FROM MSHR
-                if refill_wr_val = '1' and flush = '0' then
+                if refill_wr_val = '1' and refill_wr_ready = '1' and flush = '0' then
                     tree := plru_tree(rf_idx);
                     -- Determine victim way from Tree-PLRU
                     if tree(0) = '0' then
@@ -244,10 +249,20 @@ begin
                     end if;
 
                     -- If victim is dirty, trigger writeback to memory
-                    if valid_mem(rf_idx)(victim_way) = '1' and dirty_mem(rf_idx)(victim_way) = '1' then
+                    if valid_mem(rf_idx)(victim_way) = '1' and
+                       (dirty_mem(rf_idx)(victim_way) = '1' or
+                        (store_commit_val = '1' and st_idx = rf_idx and st_tag = tag_mem(rf_idx)(victim_way))) then
                         for i in 0 to 7 loop
                             evict_line((i+1)*32-1 downto i*32) := data_mem(rf_idx)(victim_way)(i);
                         end loop;
+                        -- A retired store on this edge also belongs to the victim.
+                        if store_commit_val = '1' and st_idx = rf_idx and st_tag = tag_mem(rf_idx)(victim_way) then
+                            for b in 0 to 3 loop
+                                if store_commit_msk(b) = '1' then
+                                    evict_line(st_word*32+b*8+7 downto st_word*32+b*8) := store_commit_dat(b*8+7 downto b*8);
+                                end if;
+                            end loop;
+                        end if;
                         evict_wr_val  <= '1';
                         evict_wr_addr <= tag_mem(rf_idx)(victim_way) & refill_wr_addr(INDEX_BITS+OFFSET_BITS-1 downto OFFSET_BITS) & "00000";
                         evict_wr_data <= evict_line;
@@ -261,11 +276,12 @@ begin
                     valid_mem(rf_idx)(victim_way) <= '1';
                     dirty_mem(rf_idx)(victim_way) <= '0';
 
-                    -- Update PLRU tree
+                    -- Vector bit 0 is the root, bit 1 the left child,
+                    -- bit 2 the right child. Preserve the untouched subtree.
                     case victim_way is
-                        when 0 => plru_tree(rf_idx) <= '0' & '0' & tree(2);
-                        when 1 => plru_tree(rf_idx) <= '0' & '1' & tree(2);
-                        when 2 => plru_tree(rf_idx) <= '1' & tree(1) & '0';
+                        when 0 => plru_tree(rf_idx) <= tree(2) & '0' & '0';
+                        when 1 => plru_tree(rf_idx) <= tree(2) & '1' & '0';
+                        when 2 => plru_tree(rf_idx) <= '0' & tree(1) & '1';
                         when 3 => plru_tree(rf_idx) <= '1' & tree(1) & '1';
                         when others => null;
                     end case;

@@ -60,6 +60,7 @@ entity talos_axi4_master is
         dcache_wready  : out std_logic;
 
         dcache_bvalid  : out std_logic;
+        dcache_bresp   : out std_logic_vector(1 downto 0) := AXI4_RESP_OKAY;
         dcache_bready  : in  std_logic;
 
         -- Unified External AXI4 Master Interface
@@ -168,5 +169,6 @@ begin
 
     m2s_reg.bready  <= dcache_bready;
     dcache_bvalid   <= m_axi_s2m.bvalid;
+    dcache_bresp    <= m_axi_s2m.bresp;
 
 end architecture rtl;

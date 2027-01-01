@@ -13,7 +13,7 @@ The verification environment for Talos employs a multi-tiered validation methodo
 |                                                                             |
 |   +--------------------------+       +----------------------------------+   |
 |   | VHDL-2008 Testbenches    |       | C++20 Architectural Reference  |   |
-|   | (14 Unit & System TBs)   |       | (RV32IMF Target Reference) |   |
+|   | (15 RTL & System TBs)   |       | (RV32IMF Target Reference) |   |
 |   +--------------------------+       +----------------------------------+   |
 |                |                                      |                     |
 |                | Simulation Waveforms & Traces        | Golden Cycle Trace  |
@@ -36,10 +36,11 @@ The verification environment for Talos employs a multi-tiered validation methodo
 
 ## 2. VHDL Unit and Integration Testbenches
 
-The test suite in `sim/` contains 14 dedicated self-checking VHDL testbenches compiled and simulated with `nvc`:
+The test suite in `sim/` contains 15 dedicated self-checking VHDL testbenches compiled and simulated with `nvc`:
 
 | Testbench | Target Module | Scope of Verification |
 |:---|:---|:---|
+| `tb_talos_writeback.vhd` | `talos_mem_top.vhd` | Two eight-beat dirty victims; AW-first and W-first stalls, exact data and WLAST, successful and failed B, redirect preservation. |
 | `tb_talos_axi_read.vhd` | `talos_axi4_master.vhd` | Stalled read address arbitration and accepted final-beat ownership. |
 | `tb_talos_pkg.vhd` | `talos_pkg.vhd` | Type definitions, record pack/unpack, bitfield slicing, encoding constants. |
 | `tb_talos_fifo.vhd` | `talos_fifo.vhd` | Dual-port FIFO, full/empty flag transitions, wrap-around pointers, simultaneous read/write. |
@@ -50,9 +51,9 @@ The test suite in `sim/` contains 14 dedicated self-checking VHDL testbenches co
 | `tb_talos_rename.vhd` | `talos_rename.vhd`, `talos_rat.vhd`, `talos_free_list.vhd`, `talos_checkpoint.vhd` | Speculative RAT allocation, intra-cycle RAW forwarding between dual instructions, snapshot checkpoint restore. |
 | `tb_talos_rs.vhd` | `talos_rs_alu.vhd`, `talos_rs_mem.vhd`, `talos_rs_muldiv.vhd`, `talos_rs_fpu.vhd` | Distributed RS entry allocation, CDB operand wakeup, oldest-first grant arbitration. |
 | `tb_talos_rob.vhd` | `talos_rob.vhd` | Circular buffer index management, speculative state tracking, dual-way in-order retirement, exception squashing. |
-| `tb_talos_lsq.vhd` | `talos_lsq.vhd` | Circular LQ/SQ queues, age-ordered store-to-load byte forwarding, memory disambiguation hazard squashes. |
-| `tb_talos_dcache.vhd` | `talos_dcache.vhd`, `talos_mshr.vhd` | 4-way tag lookup, hit-under-miss concurrency, MSHR allocation and merge, dirty line eviction, AXI4 burst refills. |
-| `tb_talos_core.vhd` | `talos_core.vhd` | Ten addressed RV32IM architectural writes, checked at actual retirement against literal expected values. |
+| `tb_talos_lsq.vhd` | `talos_lsq.vhd` | Matching-address forwarding, committed store receipts, queue reuse, redirect preservation and cold/misaligned store fault checks. |
+| `tb_talos_dcache.vhd` | `talos_dcache.vhd`, `talos_mshr.vhd` | Four congruent resident lines, subword load lanes, retired store/redirect, stalled copied victim and accepted refill. |
+| `tb_talos_core.vhd` | `talos_core.vhd` | 25 addressed RV32IM destination writes, five data refills, and committed warmed store/readback checks. |
 | `tb_talos_soc.vhd` | `talos_soc.vhd` | Bounded SoC smoke fixture; not complete UART/timer/software acceptance. |
 
 ---
@@ -115,7 +116,7 @@ These files are not currently compiled or executed by the standard native workfl
 The Python regression runner uses NVC to analyze `tools/harness/rtl.f` in a fresh work library before compiling, elaborating, and running each selected testbench:
 
 ```bash
-# Run all 14 VHDL testbenches
+# Run all 15 VHDL testbenches
 python3 tools/harness/runner.py --suite=all
 
 # Run specific functional group

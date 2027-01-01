@@ -46,99 +46,35 @@ The memory hierarchy of the Talos processor is engineered to deliver high memory
 
 ---
 
-## 2. Decoupled Load-Store Queue (LSQ)
+## 2. Load-store queue and memory ordering
 
-The Talos LSQ decouples address generation from physical memory access and consists of two distinct queues:
-- **Load Queue (LQ)**: 16 entries organized as a circular FIFO tracking all in-flight speculative loads.
-- **Store Queue (SQ)**: 16 entries organized as a circular FIFO tracking in-flight stores from dispatch until in-order retirement at the Reorder Buffer (ROB).
+The 16-entry load and store queues use free-slot searches and ROB identity. A load completion releases its queue entry; a retired store publishes its masked word into the cache rather than writing directly to external memory. A redirect clears speculative queue entries but does not discard an already committed cache write. The current matching-address forwarding path is bounded: it does not implement complete age-ordered byte reconstruction from multiple stores. The core therefore conservatively serializes stores around retirement. Speculative memory-order violation detection exists, but complete ordering/replay correctness is not established.
 
-### Allocation and Deallocation
-- During the Dispatch stage, load instructions allocate an entry at `lq_tail`, capturing their ROB index and destination physical register tag.
-- Store instructions allocate an entry at `sq_tail`, capturing their ROB index, source data physical register tag, and store size (byte, halfword, word).
-- Upon retirement in the Commit stage, confirmed stores drain from `sq_head` to initiate cache write-backs. When an exception or branch misprediction occurs, the queues roll back to the architectural snapshot pointer.
+## 3. Four-way data cache
 
----
+The data cache has 64 sets, four ways and eight 32-bit words per 32-byte line (8 KiB). Address bits [31:11] are tag, [10:5] set, [4:2] word and [1:0] byte lane. The current RTL has combinational tag/word lookup and registered cache updates; it is not a measured two-cycle SRAM macro implementation.
 
-## 3. Speculative Store-to-Load Forwarding Crossbar
+For each set, the three replacement bits encode a root (bit 0), left child (bit 1), and right child (bit 2). Root selects an eligible subtree and its child selects a way. On refill, the selected path is marked recently used by directing the next victim search to the opposite subtree and child, preserving the other child. With initially zero bits and no hit updates the four initial refill choices are 3, 1, 2, 0; only the fifth refill revisits way 3. The tree currently updates on refill, not every load hit. Native regression checks that four congruent lines remain resident before a fifth replaces a way.
 
-To eliminate load stalls behind in-flight stores writing to identical addresses, the LSQ integrates a combinational store-to-load forwarding crossbar operating at byte granularity.
+Stores currently require a resident line and natural alignment for word/halfword operations. A cold store raises a scoped access-fault receipt instead of silently writing or allocating. Full write allocation and complete architectural exception handling remain future work.
 
-### Forwarding Algorithm
-When a load computes its effective address via the Memory Reservation Station (RS) and Address Generation Unit (AGU):
-1. **Age-Ordered Scan**: The forwarding unit examines all older store entries between `sq_head` and the load's allocated store point.
-2. **Byte Mask Matching**: For each older store matching the load word address (`addr[31:2]`):
-   - Active store byte lanes (`store_mask[3:0]`) overwrite corresponding load byte lanes (`load_mask[3:0]`).
-   - Forwarded data bytes are latched directly into the load response register.
-3. **Completion Determination**:
-   - **Full Forwarding**: If all required load bytes are provided by preceding stores, the load completes immediately without accessing the L1 data cache (zero-cycle forwarding penalty).
-   - **Partial Forwarding**: If some bytes match but others remain unwritten by stores, the remaining bytes are concurrently retrieved from the L1 data cache and merged with the forwarded store bytes.
-   - **No Match**: The load issues directly to the L1 data cache tag comparison stage.
+## 4. Dirty victim ownership and AXI write burst
 
-```
-Example: 32-bit Load with Overlapping Store
-Load Address:  0x8000_1004 (Lw, mask = 1111b)
-Older Store 1: 0x8000_1004 (Sb, mask = 0001b, byte 0 = 0xAA)
-Older Store 2: 0x8000_1006 (Sh, mask = 1100b, bytes 2-3 = 0xBBCC)
-Cache Read:    0x8000_1004 (Provides byte 1 = 0x11)
-Merged Result: 0xBBCC_11AA (Delivered directly to Common Data Bus)
-```
+A cache refill may replace a dirty line only when the cache's one-entry copied-victim buffer can accept it. The register holds the complete aligned address and all 256 data bits until the downstream controller accepts them. A simultaneous older committed store to the selected victim overlays its byte mask on the copied data before the line is replaced. A stalled victim denies subsequent refill acceptance. Redirects can discard speculative refill requests, but cannot erase committed victim data.
 
----
+The memory top captures this immutable victim into a second local register and drives independent AXI AW and W channels. The burst is eight 32-bit incrementing beats (AWLEN=7, AWSIZE=2, WSTRB=1111). Each valid channel remains asserted with stable contents until its own ready handshake; W advances only on WVALID and WREADY. WLAST is true only for beat seven. The controller waits until both the address and all eight words have transferred, then accepts exactly one B response. An OKAY response releases the buffer. A non-OKAY response retains the victim and latches a memory-top fault, withholding new refills until reset. The core wires the response and the internal fault signal, but no full architectural machine-check trap/reconciliation is implemented.
 
-## 4. Memory Disambiguation and Violation Monitoring
+The bounded writeback storage is two 256-bit copies and associated addresses/control. For each dirty eviction the wire traffic is one address, eight data transfers and one response. This count is a protocol invariant rather than a throughput or latency claim: independent stalls can extend the transaction indefinitely.
 
-Talos employs speculative memory disambiguation: loads are permitted to execute out of order before older store addresses are fully calculated.
+## 5. Refill ownership and MSHR limits
 
-### Violation Detection
-If a store executes its AGU stage and calculates an effective address that matches an already-executed younger load in the Load Queue:
-1. The memory disambiguation monitor flags an ordering hazard (`disambig_violation`).
-2. The younger load entry in the LQ asserts its `hazard_replay` flag.
-3. Upon reaching the head of the ROB, the offending load triggers a pipeline squash and replay, rolling back processor state to the pre-load checkpoint and refetching instructions in correct order.
+The four-entry MSHR structure holds line address, ROB identity, destination tag, word/byte offset and operation. The memory top captures one selected address and MSHR ID, holds the AR offer until accepted, assembles eight ordered accepted words and publishes the result to the matching MSHR, then waits for the cache installation edge. While a victim remains in either copied buffer or awaits its B response, the memory top does not start another read burst. A redirect drains a previously offered/accepted read without publishing it to a recycled MSHR slot.
 
-This optimistic execution policy significantly increases instruction-level parallelism (ILP) in pointer-chasing and loop-dominated workloads where store-load collisions are statistically rare.
+This is a deliberately conservative refill/writeback boundary, not fully nonblocking dirty traffic. The MSHR's matching-line indication does not establish secondary-target tracking, and generalized overlapping load/store ordering is not verified. Read error and architectural recovery handling also need separate completion.
 
----
+## 6. Native acceptance
 
-## 5. Non-Blocking L1 Data Cache Architecture
-
-The L1 data cache (`talos_dcache.vhd`) is a non-blocking, write-back, write-allocate cache configured for high-concurrency memory accesses:
-- **Capacity**: 8 KB
-- **Associativity**: 4-way set-associative (64 sets, 32 bytes per line).
-- **Replacement Policy**: Tree-based pseudo-LRU (PLRU) using 3 state bits per set.
-- **Write Policy**: Write-back with dirty bit tracking and write-allocate on misses.
-
-### Address Partitioning (32-Bit Address)
-```
-+---------------------------+-------------------+-----------------+
-|         Tag (21 bits)     |   Index (6 bits)  |  Offset (5 bits)|
-|         [31:11]           |       [10:5]      |      [4:0]      |
-+---------------------------+-------------------+-----------------+
-```
-
-### Hit and Miss Processing Pipeline
-1. **Cycle 1 (Tag Lookup)**: Synchronous SRAM arrays read tags and status bits across all four ways in parallel using `addr[10:5]`.
-2. **Cycle 2 (Hit Select & Data Mux)**: Four 21-bit comparators compare stored tags against `addr[31:11]`.
-   - On a **Hit**: Data word is selected via way multiplexer and returned to the LSQ within the same cycle.
-   - On a **Miss**: The cache controller checks the Miss Status Holding Register (MSHR) bank.
-
----
-
-## 6. Miss Status Holding Registers (MSHR)
-
-To support hit-under-miss and miss-under-miss operations, the cache integrates a 4-entry MSHR controller (`talos_mshr.vhd`).
-
-### MSHR Entry Organization
-Each MSHR entry stores:
-- Target line address (`tag + index`).
-- Destination physical register tag and ROB identifier.
-- Word offset and load sign-extension attributes.
-- Primary vs. secondary miss indicators (allowing multiple load requests to the same in-flight cache line to merge into a single memory transaction).
-
-### Servicing Workflow
-1. When an L1 miss occurs and an MSHR entry is allocated, the cache signals the AXI4 master interface to initiate a 32-byte burst transaction (`ARLEN = 7`, `ARSIZE = 010`).
-2. If the replaced line is marked **Dirty**, the cache simultaneously allocates an eviction buffer entry to write back the 32-byte modified line via an AXI4 write burst (`AWLEN = 7`, `AWSIZE = 010`).
-3. While the burst refill is pending, subsequent load requests targeting other cached lines continue to hit without stalling the execution core (hit-under-miss).
-4. As refill beats arrive over the AXI4 bus, they are assembled in a refill buffer. Once all 8 words (256 bits) are gathered, the cache tag and data arrays update, and the awaiting loads wake up and broadcast their data onto the Common Data Bus (CDB).
+Run `python3 tools/harness/runner.py --suite=unit --filter=tb_talos_writeback` and `python3 tools/harness/runner.py --suite=unit --filter=tb_talos_dcache` after installing the pinned NVC toolchain. The memory-top fixture loads four congruent lines, commits a known word, causes an eviction, and checks every accepted word against distinct literal data, independent AW-first and W-first stalls, WLAST, response completion, redirect behavior and a retained fault. The cache fixture also checks congruent residency and a simultaneous committed store copied into a stalled victim. These are subsystem tests. The existing core retirement fixture remains separate; the internal SoC crossbar's complete dirty-burst behavior, external memory integration and system-wide error recovery are not established.
 
 ---
 
