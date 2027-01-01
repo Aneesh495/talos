@@ -152,7 +152,7 @@ begin
                 report "Faulted writeback released memory traffic" severity failure;
             tick;
         end loop;
-        report "[PASS] two eight-beat dirty victims with committed words, independent stalls, flush preservation and failed-response hold";
+        report "[PASS] tb_talos_writeback two eight-beat dirty victims with committed words, independent stalls, flush preservation and failed-response hold";
         stop;
     end process;
 end architecture;
