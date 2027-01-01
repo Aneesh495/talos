@@ -115,3 +115,17 @@ architectural register writes match the literal expected sequence.
 This is a tested machine-mode timer path and cache-resident committed
 store, not complete privilege support, interrupt latency bounds, or an
 external-memory durability claim.
+
+
+### Physical external interrupt during branch recovery
+
+A separate literal BRAM image enables MEIE and global machine MIE, takes
+a forward branch from 0x8000001c to 0x80000028, and drives the external
+request on the actual mispredict recovery pulse. The monitor checks that
+the interrupt cannot redirect while branch recovery owns the boundary.
+After the recovery, the handler reads mcause 0x8000000b, mepc 0x80000028,
+and zero mtval. MRET uses the resolved target without adjusting mepc.
+The twelve nonzero architectural writes include the handler and the
+three dependent target results 3, 4 and 5; wrong-path writes to x29/x30
+must never occur. This independently checks the machine external source
+and resolved-target boundary, not all possible interrupt coincidences.
