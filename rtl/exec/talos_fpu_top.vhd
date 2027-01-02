@@ -58,6 +58,17 @@ architecture rtl of talos_fpu_top is
     signal misc_data   : std_logic_vector(31 downto 0) := (others => '0');
     signal misc_flags  : std_logic_vector(4 downto 0) := (others => '0');
 
+    -- All non-arithmetic one-cycle operations share the same result/tag path.
+    function is_misc(op : fpu_op_t) return boolean is
+    begin
+        case op is
+            when FPU_FEQ | FPU_FLT | FPU_FLE | FPU_CVT_W_S | FPU_CVT_S_W |
+                 FPU_FMIN | FPU_FMAX | FPU_FSGNJ | FPU_FSGNJN | FPU_FSGNJX |
+                 FPU_FMV_X_W | FPU_FMV_W_X | FPU_FCLASS => return true;
+            when others => return false;
+        end case;
+    end function;
+
     -- Convert an IEEE binary32 input to a signed RV32 word with one
     -- resolved static rounding mode.  The extra magnitude bit keeps
     -- the range check independent of host integer width.
@@ -293,7 +304,7 @@ begin
             if flush = '1' then
                 misc_val <= '0';
             else
-                misc_val <= req_val and bool_to_sl(fpu_op = FPU_FEQ or fpu_op = FPU_FLT or fpu_op = FPU_FLE or fpu_op = FPU_CVT_W_S or fpu_op = FPU_CVT_S_W or fpu_op = FPU_FMIN or fpu_op = FPU_FMAX);
+                misc_val <= req_val and bool_to_sl(is_misc(fpu_op));
                 flags    := (others => '0');
                 res      := (others => '0');
                 s1_f     := src1;
@@ -303,6 +314,39 @@ begin
                     convert_signed_word(s1_f, rm, res, flags);
                 elsif fpu_op = FPU_CVT_S_W then
                     convert_word_to_binary32(s1_f, rm, res, flags);
+                elsif fpu_op = FPU_FSGNJ or fpu_op = FPU_FSGNJN or fpu_op = FPU_FSGNJX then
+                    -- Copy the entire magnitude bit pattern, even for NaNs.
+                    res := s1_f;
+                    case fpu_op is
+                        when FPU_FSGNJ  => res(31) := s2_f(31);
+                        when FPU_FSGNJN => res(31) := not s2_f(31);
+                        when FPU_FSGNJX => res(31) := s1_f(31) xor s2_f(31);
+                        when others => null;
+                    end case;
+                elsif fpu_op = FPU_FMV_X_W or fpu_op = FPU_FMV_W_X then
+                    -- RV32 has the same register width on both sides.
+                    res := s1_f;
+                elsif fpu_op = FPU_FCLASS then
+                    -- Exactly one of the ten RISC-V classes, including
+                    -- signaling NaN, without signaling an FP exception.
+                    if fp_is_nan(s1_f) then
+                        if fp_is_snan(s1_f) then res(8) := '1';
+                        else res(9) := '1'; end if;
+                    elsif s1_f(30 downto 23) = x"FF" then
+                        if s1_f(31) = '1' then res(0) := '1';
+                        else res(7) := '1'; end if;
+                    elsif s1_f(30 downto 23) = x"00" then
+                        if fp_is_zero(s1_f) then
+                            if s1_f(31) = '1' then res(3) := '1';
+                            else res(4) := '1'; end if;
+                        else
+                            if s1_f(31) = '1' then res(2) := '1';
+                            else res(5) := '1'; end if;
+                        end if;
+                    else
+                        if s1_f(31) = '1' then res(1) := '1';
+                        else res(6) := '1'; end if;
+                    end if;
                 elsif fpu_op = FPU_FMIN or fpu_op = FPU_FMAX then
                     -- RISC-V minimumNumber/maximumNumber selects the numeric
                     -- operand when only one is NaN. Signaling NaNs raise NV;
@@ -407,9 +451,7 @@ begin
                 resp_val   <= '1';
                 resp_data  <= mul_data;
                 resp_flags <= mul_flags;
-            elsif (pipe_op = FPU_FEQ or pipe_op = FPU_FLT or pipe_op = FPU_FLE or
-                   pipe_op = FPU_CVT_W_S or pipe_op = FPU_CVT_S_W or
-                   pipe_op = FPU_FMIN or pipe_op = FPU_FMAX) and misc_val = '1' then
+            elsif is_misc(pipe_op) and misc_val = '1' then
                 resp_val   <= '1';
                 resp_data  <= misc_data;
                 resp_flags <= misc_flags;

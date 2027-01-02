@@ -358,6 +358,31 @@ begin
                                 pkt.rs1_arch := '0' & rs1;
                                 pkt.rs2_arch := (others=>'0');
                                 if rs2/="00000" then pkt.illegal_op := '1'; end if;
+                            when "0010000" =>
+                                pkt.fp_rm := "000"; -- sign operation selector
+                                case funct3 is
+                                    when "000" => pkt.fpu_op := FPU_FSGNJ;
+                                    when "001" => pkt.fpu_op := FPU_FSGNJN;
+                                    when "010" => pkt.fpu_op := FPU_FSGNJX;
+                                    when others => pkt.illegal_op := '1';
+                                end case;
+                            when "1110000" =>
+                                pkt.rs2_arch := (others=>'0');
+                                pkt.rd_arch := '0' & rd;
+                                pkt.has_dest := bool_to_sl(rd/="00000");
+                                pkt.fp_rm := "000";
+                                if rs2/="00000" then pkt.illegal_op := '1'; end if;
+                                case funct3 is
+                                    when "000" => pkt.fpu_op := FPU_FMV_X_W;
+                                    when "001" => pkt.fpu_op := FPU_FCLASS;
+                                    when others => pkt.illegal_op := '1';
+                                end case;
+                            when "1111000" =>
+                                pkt.fpu_op := FPU_FMV_W_X;
+                                pkt.rs1_arch := '0' & rs1;
+                                pkt.rs2_arch := (others=>'0');
+                                pkt.fp_rm := "000";
+                                if rs2/="00000" or funct3/="000" then pkt.illegal_op := '1'; end if;
                             when "0010100" =>
                                 pkt.fp_rm := "000"; -- funct3 selects min/max, not a rounding mode
                                 case funct3 is
@@ -378,7 +403,8 @@ begin
                             when others =>
                                 pkt.illegal_op := '1';
                         end case;
-                        if funct7/="1010000" and funct7/="0010100" and funct3/="111" and unsigned(funct3)>4 then
+                        if (funct7="0000000" or funct7="0000100" or funct7="0001000" or
+                            funct7="1100000" or funct7="1101000") and funct3/="111" and unsigned(funct3)>4 then
                             pkt.illegal_op := '1';
                         end if;
                     end if;
