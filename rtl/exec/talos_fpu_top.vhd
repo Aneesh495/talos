@@ -245,9 +245,9 @@ architecture rtl of talos_fpu_top is
 
 begin
 
-    add_req <= req_val when (fpu_op = FPU_ADD or fpu_op = FPU_SUB) else '0';
+    add_req <= req_val when flush = '0' and (fpu_op = FPU_ADD or fpu_op = FPU_SUB) else '0';
     is_sub  <= '1' when fpu_op = FPU_SUB else '0';
-    mul_req <= req_val when fpu_op = FPU_MUL else '0';
+    mul_req <= req_val when flush = '0' and fpu_op = FPU_MUL else '0';
 
     -- 1. FPU Adder
     u_adder : entity work.talos_fpu_adder
@@ -353,32 +353,38 @@ begin
                 pipe_rob_idx <= rob_idx_in;
                 pipe_rd_phys <= rd_phys_in;
                 pipe_op      <= fpu_op;
+            else
+                pipe_op      <= FPU_NONE;
             end if;
         end if;
     end process;
 
-    -- Multiplex output to CDB
-    process(add_val, add_data, add_flags, mul_val, mul_data, mul_flags, misc_val, misc_data, misc_flags, pipe_rob_idx, pipe_rd_phys)
+    -- The selected subunit and its metadata describe the same accepted
+    -- one-cycle issue. Flush suppresses both in-flight visibility and new
+    -- captures; a killed arithmetic request cannot reappear on release.
+    process(all)
     begin
         rob_idx_out <= pipe_rob_idx;
         rd_phys_out <= pipe_rd_phys;
+        resp_val   <= '0';
+        resp_data  <= (others => '0');
+        resp_flags <= (others => '0');
 
-        if add_val = '1' then
-            resp_val   <= '1';
-            resp_data  <= add_data;
-            resp_flags <= add_flags;
-        elsif mul_val = '1' then
-            resp_val   <= '1';
-            resp_data  <= mul_data;
-            resp_flags <= mul_flags;
-        elsif misc_val = '1' then
-            resp_val   <= '1';
-            resp_data  <= misc_data;
-            resp_flags <= misc_flags;
-        else
-            resp_val   <= '0';
-            resp_data  <= (others => '0');
-            resp_flags <= (others => '0');
+        if flush = '0' then
+            if (pipe_op = FPU_ADD or pipe_op = FPU_SUB) and add_val = '1' then
+                resp_val   <= '1';
+                resp_data  <= add_data;
+                resp_flags <= add_flags;
+            elsif pipe_op = FPU_MUL and mul_val = '1' then
+                resp_val   <= '1';
+                resp_data  <= mul_data;
+                resp_flags <= mul_flags;
+            elsif (pipe_op = FPU_FEQ or pipe_op = FPU_FLT or pipe_op = FPU_FLE or
+                   pipe_op = FPU_CVT_W_S or pipe_op = FPU_CVT_S_W) and misc_val = '1' then
+                resp_val   <= '1';
+                resp_data  <= misc_data;
+                resp_flags <= misc_flags;
+            end if;
         end if;
     end process;
 
