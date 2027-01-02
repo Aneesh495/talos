@@ -64,19 +64,21 @@ architecture rtl of talos_fpu_top is
         case op is
             when FPU_FEQ | FPU_FLT | FPU_FLE | FPU_CVT_W_S | FPU_CVT_S_W |
                  FPU_FMIN | FPU_FMAX | FPU_FSGNJ | FPU_FSGNJN | FPU_FSGNJX |
-                 FPU_FMV_X_W | FPU_FMV_W_X | FPU_FCLASS => return true;
+                 FPU_FMV_X_W | FPU_FMV_W_X | FPU_FCLASS |
+                 FPU_CVT_WU_S | FPU_CVT_S_WU => return true;
             when others => return false;
         end case;
     end function;
 
-    -- Convert an IEEE binary32 input to a signed RV32 word with one
+    -- Convert an IEEE binary32 input to a signed or unsigned RV32 word with one
     -- resolved static rounding mode.  The extra magnitude bit keeps
     -- the range check independent of host integer width.
-    procedure convert_signed_word(
+    procedure convert_binary32_to_word(
         value : in std_logic_vector(31 downto 0);
         mode : in std_logic_vector(2 downto 0);
         variable result : out std_logic_vector(31 downto 0);
-        variable exceptions : out std_logic_vector(4 downto 0)
+        variable exceptions : out std_logic_vector(4 downto 0);
+        unsigned_word : in boolean := false
     ) is
         constant POS_LIMIT : unsigned(32 downto 0) := '0' & x"7FFFFFFF";
         constant NEG_LIMIT : unsigned(32 downto 0) := '0' & x"80000000";
@@ -100,9 +102,11 @@ architecture rtl of talos_fpu_top is
         if fp_is_nan(value) or fp_is_inf(value) then
             exceptions(FP_FLAG_NV_BIT) := '1';
             if negative and not fp_is_nan(value) then
-                result := x"80000000";
+                if unsigned_word then result := x"00000000";
+                else result := x"80000000"; end if;
             else
-                result := x"7FFFFFFF";
+                if unsigned_word then result := x"FFFFFFFF";
+                else result := x"7FFFFFFF"; end if;
             end if;
             return;
         end if;
@@ -117,8 +121,13 @@ architecture rtl of talos_fpu_top is
 
         if exponent >= 32 then
             exceptions(FP_FLAG_NV_BIT) := '1';
-            if negative then result := x"80000000";
-            else result := x"7FFFFFFF"; end if;
+            if negative then
+                if unsigned_word then result := x"00000000";
+                else result := x"80000000"; end if;
+            else
+                if unsigned_word then result := x"FFFFFFFF";
+                else result := x"7FFFFFFF"; end if;
+            end if;
             return;
         end if;
 
@@ -160,7 +169,18 @@ architecture rtl of talos_fpu_top is
 
         -- Range is checked after rounding.  Invalid suppresses NX;
         -- exactly -2**31 is a valid signed result.
-        if (negative and magnitude > NEG_LIMIT) or
+        if unsigned_word then
+            if negative and magnitude /= 0 then
+                exceptions(FP_FLAG_NV_BIT) := '1';
+                result := x"00000000";
+            elsif magnitude(32) = '1' then
+                exceptions(FP_FLAG_NV_BIT) := '1';
+                result := x"FFFFFFFF";
+            else
+                result := std_logic_vector(magnitude(31 downto 0));
+                if inexact then exceptions(FP_FLAG_NX_BIT) := '1'; end if;
+            end if;
+        elsif (negative and magnitude > NEG_LIMIT) or
            (not negative and magnitude > POS_LIMIT) then
             exceptions(FP_FLAG_NV_BIT) := '1';
             if negative then result := x"80000000";
@@ -175,13 +195,14 @@ architecture rtl of talos_fpu_top is
         end if;
     end procedure;
 
-    -- A signed word is an integer bit pattern, never an FP operand.
+    -- An integer word is a raw bit pattern, never an FP operand.
     -- Normalize its unsigned magnitude and round the retained 24 bits.
     procedure convert_word_to_binary32(
         value : in std_logic_vector(31 downto 0);
         mode : in std_logic_vector(2 downto 0);
         variable result : out std_logic_vector(31 downto 0);
-        variable exceptions : out std_logic_vector(4 downto 0)
+        variable exceptions : out std_logic_vector(4 downto 0);
+        unsigned_word : in boolean := false
     ) is
         variable negative : boolean;
         variable magnitude : unsigned(31 downto 0);
@@ -199,7 +220,7 @@ architecture rtl of talos_fpu_top is
             return;
         end if;
         if value = x"00000000" then return; end if;
-        negative := value(31) = '1';
+        negative := not unsigned_word and value(31) = '1';
         if negative then
             -- Unsigned two's-complement magnitude also handles INT_MIN.
             magnitude := unsigned(not value) + 1;
@@ -249,7 +270,7 @@ architecture rtl of talos_fpu_top is
             retained := shift_right(retained, 1);
             exponent := exponent + 1;
         end if;
-        result := value(31) & std_logic_vector(to_unsigned(exponent, 8)) &
+        result := bool_to_sl(negative) & std_logic_vector(to_unsigned(exponent, 8)) &
                   std_logic_vector(retained(22 downto 0));
         if inexact then exceptions(FP_FLAG_NX_BIT) := '1'; end if;
     end procedure;
@@ -310,10 +331,10 @@ begin
                 s1_f     := src1;
                 s2_f     := src2;
 
-                if fpu_op = FPU_CVT_W_S then
-                    convert_signed_word(s1_f, rm, res, flags);
-                elsif fpu_op = FPU_CVT_S_W then
-                    convert_word_to_binary32(s1_f, rm, res, flags);
+                if fpu_op = FPU_CVT_W_S or fpu_op = FPU_CVT_WU_S then
+                    convert_binary32_to_word(s1_f, rm, res, flags, fpu_op = FPU_CVT_WU_S);
+                elsif fpu_op = FPU_CVT_S_W or fpu_op = FPU_CVT_S_WU then
+                    convert_word_to_binary32(s1_f, rm, res, flags, fpu_op = FPU_CVT_S_WU);
                 elsif fpu_op = FPU_FSGNJ or fpu_op = FPU_FSGNJN or fpu_op = FPU_FSGNJX then
                     -- Copy the entire magnitude bit pattern, even for NaNs.
                     res := s1_f;

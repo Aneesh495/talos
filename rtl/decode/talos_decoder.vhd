@@ -348,16 +348,18 @@ begin
                             when "0000100" => pkt.fpu_op := FPU_SUB;
                             when "0001000" => pkt.fpu_op := FPU_MUL;
                             when "1100000" =>
-                                pkt.fpu_op := FPU_CVT_W_S;
+                                if rs2="00000" then pkt.fpu_op := FPU_CVT_W_S;
+                                elsif rs2="00001" then pkt.fpu_op := FPU_CVT_WU_S;
+                                else pkt.illegal_op := '1'; end if;
                                 pkt.rs2_arch := (others=>'0');
                                 pkt.rd_arch := '0' & rd;
                                 pkt.has_dest := bool_to_sl(rd/="00000");
-                                if rs2/="00000" then pkt.illegal_op := '1'; end if;
                             when "1101000" =>
-                                pkt.fpu_op := FPU_CVT_S_W;
+                                if rs2="00000" then pkt.fpu_op := FPU_CVT_S_W;
+                                elsif rs2="00001" then pkt.fpu_op := FPU_CVT_S_WU;
+                                else pkt.illegal_op := '1'; end if;
                                 pkt.rs1_arch := '0' & rs1;
                                 pkt.rs2_arch := (others=>'0');
-                                if rs2/="00000" then pkt.illegal_op := '1'; end if;
                             when "0010000" =>
                                 pkt.fp_rm := "000"; -- sign operation selector
                                 case funct3 is
