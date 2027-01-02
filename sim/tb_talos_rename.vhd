@@ -39,6 +39,13 @@ architecture sim of tb_talos_rename is
     signal wide_tag0, wide_tag1, wide_free_tag : std_logic_vector(6 downto 0) := (others => '0');
     signal wide_mask, wide_restore_mask : std_logic_vector(127 downto 0) := (others => '0');
 
+    signal bank_req0, bank_req1, bank_ready, bank_restore, bank_free : std_logic := '0';
+    signal bank_tag0, bank_tag1, bank_free_tag : std_logic_vector(6 downto 0) := (others => '0');
+    signal bank_mask, bank_restore_mask : std_logic_vector(127 downto 0) := (others => '0');
+    signal small_req0, small_req1, small_ready, small_restore, small_free : std_logic := '0';
+    signal small_tag0, small_tag1, small_free_tag : std_logic_vector(2 downto 0) := (others => '0');
+    signal small_mask, small_restore_mask : std_logic_vector(7 downto 0) := (others => '0');
+
 begin
 
     clk <= not clk after CLK_PERIOD / 2;
@@ -90,6 +97,25 @@ begin
             restore_valid => wide_restore, restore_mask => wide_restore_mask, current_mask => wide_mask
         );
 
+    bank_allocator : entity work.talos_free_list
+        generic map (TOTAL_PREGS => 128, TAG_BITS => 7, INITIAL_ARCH_REGS => 64)
+        port map (
+            clk => clk, rst_n => rst_n, alloc_req0 => bank_req0, alloc_req1 => bank_req1,
+            alloc_tag0 => bank_tag0, alloc_tag1 => bank_tag1, alloc_ready => bank_ready,
+            commit_free_val0 => bank_free, commit_free_tag0 => bank_free_tag,
+            commit_free_val1 => '0', commit_free_tag1 => (others => '0'),
+            restore_valid => bank_restore, restore_mask => bank_restore_mask, current_mask => bank_mask
+        );
+    small_allocator : entity work.talos_free_list
+        generic map (TOTAL_PREGS => 8, TAG_BITS => 3, INITIAL_ARCH_REGS => 4)
+        port map (
+            clk => clk, rst_n => rst_n, alloc_req0 => small_req0, alloc_req1 => small_req1,
+            alloc_tag0 => small_tag0, alloc_tag1 => small_tag1, alloc_ready => small_ready,
+            commit_free_val0 => small_free, commit_free_tag0 => small_free_tag,
+            commit_free_val1 => '0', commit_free_tag1 => (others => '0'),
+            restore_valid => small_restore, restore_mask => small_restore_mask, current_mask => small_mask
+        );
+
     process
         variable errors : natural := 0;
         procedure verify(ok : boolean; label_text : string) is
@@ -110,6 +136,10 @@ begin
 
         assert wide_mask = (127 downto 32 => '1', 31 downto 0 => '0')
             report "128-entry allocator must reset according to its geometry" severity failure;
+
+        verify(small_mask = x"F0", "Eight-entry bank reserves four mappings");
+        verify(bank_mask = (127 downto 64 => '1', 63 downto 0 => '0'),
+            "Expanded bank reserves sixty-four mappings");
 
         assert rename_ready = '1' report "Rename stage should be ready" severity failure;
 
@@ -324,6 +354,64 @@ begin
         verify(rename_bundle(0).valid = '1' and unsigned(rename_bundle(0).rd_phys) = 32 and
             unsigned(rename_bundle(0).old_rd_phys) = 3 and unsigned(rename_bundle(0).ckpt_id) = 0,
             "Checkpoint-blocked branch retained the original RAT and free register");
+
+        -- Standalone geometries: reset, then consume the exact high tag range.
+        rst_n <= '0';
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        rst_n <= '1';
+        small_req1 <= '1';
+        bank_req1 <= '1';
+        wait for 1 ns;
+        verify(unsigned(small_tag1) = 4 and unsigned(bank_tag1) = 64,
+            "Lane-one grant spans the configured initial architectural boundary");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        small_req0 <= '1';
+        bank_req0 <= '1';
+        wait for 1 ns;
+        verify(unsigned(small_tag0) = 5 and unsigned(small_tag1) = 6,
+            "Small bank grants consecutive available tags");
+        for i in 0 to 30 loop
+            verify(bank_ready = '1' and unsigned(bank_tag0) = 65 + 2*i and
+                unsigned(bank_tag1) = 66 + 2*i, "Expanded bank grants every wide pair");
+            wait until rising_edge(clk);
+            wait for 1 ns;
+        end loop;
+        verify(bank_ready = '0' and bank_mask(127) = '1',
+            "Denied expanded pair preserves last high tag");
+        verify(small_ready = '0' and small_mask = x"80",
+            "Denied small pair preserves last tag");
+        bank_req0 <= '0';
+        small_req0 <= '0';
+        wait for 1 ns;
+        verify(unsigned(bank_tag1) = 127 and unsigned(small_tag1) = 7,
+            "Last high tags remain individually allocatable");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(bank_mask = (bank_mask'range => '0') and small_mask = x"00",
+            "Both banks exhausted without duplicate grants");
+        bank_req1 <= '0';
+        small_req1 <= '0';
+        bank_free <= '1';
+        small_free <= '1';
+        bank_free_tag <= std_logic_vector(to_unsigned(127,7));
+        small_free_tag <= "111";
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(bank_mask(127) = '1' and small_mask = x"80",
+            "Retirement preserves full-width tag identities");
+        bank_free <= '0';
+        small_free <= '0';
+        bank_restore <= '1';
+        small_restore <= '1';
+        bank_restore_mask <= (127 => '1', 64 => '1', 0 => '1', others => '0');
+        small_restore_mask <= x"11";
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(bank_mask = (127 => '1', 64 => '1', others => '0') and small_mask = x"10",
+            "Rollback restores configured masks but excludes physical zero");
 
         report "Integrated rename admission failures: " & natural'image(errors);
         assert errors = 0 report "Free-list admission controls failed" severity failure;

@@ -14,7 +14,8 @@ use work.talos_pkg.all;
 entity talos_free_list is
     generic (
         TOTAL_PREGS : integer := 64;
-        TAG_BITS    : integer := 6
+        TAG_BITS    : integer := 6;
+        INITIAL_ARCH_REGS : integer := 32
     );
     port (
         clk               : in  std_logic;
@@ -44,12 +45,29 @@ end entity talos_free_list;
 architecture rtl of talos_free_list is
 
     -- Free bitmask: '1' indicates the physical register is free for allocation
-    -- Physical registers 0 to 31 are initially bound to architectural x0-x31.
-    -- Physical registers 32 to 63 are free. Physical register 0 is never allocated (hardwired x0).
-    signal free_mask_reg : std_logic_vector(TOTAL_PREGS-1 downto 0) := (
-        63 downto 32 => '1',
-        31 downto 0  => '0'
-    );
+    -- Initial architectural mappings occupy the low reserved range.
+    -- Physical zero remains unavailable even on restore or retirement.
+    function initial_mask return std_logic_vector is
+        variable mask : std_logic_vector(TOTAL_PREGS-1 downto 0) := (others => '0');
+    begin
+        for i in mask'range loop
+            if i >= INITIAL_ARCH_REGS and i /= 0 then
+                mask(i) := '1';
+            end if;
+        end loop;
+        return mask;
+    end function;
+    function required_tag_bits(entries : integer) return natural is
+        variable n : integer := entries - 1;
+        variable bits : natural := 0;
+    begin
+        while n > 0 loop
+            n := n / 2;
+            bits := bits + 1;
+        end loop;
+        return bits;
+    end function;
+    signal free_mask_reg : std_logic_vector(TOTAL_PREGS-1 downto 0) := initial_mask;
 
     signal cand_tag0 : integer range 0 to TOTAL_PREGS-1;
     signal cand_tag1 : integer range 0 to TOTAL_PREGS-1;
@@ -57,6 +75,13 @@ architecture rtl of talos_free_list is
     signal found1    : boolean;
 
 begin
+
+    assert TOTAL_PREGS > 1 and TAG_BITS > 0
+        report "Free-list geometry requires at least two entries and a positive tag width" severity failure;
+    assert INITIAL_ARCH_REGS >= 1 and INITIAL_ARCH_REGS <= TOTAL_PREGS
+        report "Initial architectural mappings must fit the physical bank" severity failure;
+    assert TAG_BITS >= required_tag_bits(TOTAL_PREGS)
+        report "Physical tags cannot encode all free-list entries" severity failure;
 
     current_mask <= free_mask_reg;
 
@@ -111,7 +136,7 @@ begin
         variable mask_next : std_logic_vector(TOTAL_PREGS-1 downto 0);
     begin
         if rst_n = '0' then
-            free_mask_reg <= (63 downto 32 => '1', 31 downto 0 => '0');
+            free_mask_reg <= initial_mask;
         elsif rising_edge(clk) then
             if restore_valid = '1' then
                 mask_next := restore_mask;
