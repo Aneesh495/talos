@@ -36,12 +36,13 @@ Fetch      Decode     Rename     Dispatch   Issue      Execute    Memory     Com
 - **Pre-Decode and Traps**: Identifies illegal instructions, ECALL, EBREAK, FENCE, and CSR accesses.
 
 ### Stage 3: Register Rename (RN)
-- **Physical Register Allocation**: Interacts with the `talos_free_list` to obtain physical registers for instructions defining an architectural destination register.
+- **Physical Register Allocation**: `talos_free_list` scans a 64-bit bitmap from p1 upward. A sole destination in either lane gets the lowest available tag; two destinations receive the first two distinct tags. p0 remains reserved even across checkpoint restoration. Requests that cannot both be satisfied consume no registers. Retirement frees become eligible on the next cycle.
+- **Admission and backpressure**: `talos_rename_top` evaluates the whole input bundle against both free-register and checkpoint capacity, independently of the downstream hold. An admitted edge updates the speculative RAT, free mask and checkpoint allocation together. When dispatch can drain the prior output but the new input lacks capacity, the output becomes a bubble and `talos_core` holds decode/fetch; no stale output is replayed. When dispatch holds the prior output, no new state is allocated and CDB readiness can still update held operands. Redirects suppress admission.
 - **Speculative RAT Mapping**: Maps architectural register identifiers to physical register tags.
 - **Intra-Cycle Forwarding**: If instruction 0 defines register `rd` and instruction 1 reads the same register as `rs1` or `rs2`, intra-cycle bypass assigns the newly allocated physical register tag of instruction 0 directly to instruction 1, eliminating pipeline bubbles.
 - **Speculative Checkpointing**: When a conditional branch or jump is renamed, the 8-entry Checkpoint Store (`talos_checkpoint`) captures a single-cycle snapshot of:
   - The complete 32-entry sRAT table.
-  - The Free List allocation head pointer.
+  - The full physical-register free bitmap and ready mask.
   - The Branch History Register (BHR) and Return Address Stack (RAS) top-of-stack pointer.
 
 ### Stage 4: Dispatch (DP)
