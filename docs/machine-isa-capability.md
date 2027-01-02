@@ -127,3 +127,51 @@ comparison cases, including NaN position/sign, signaling versus quiet
 NaNs, signed zeros, negative ordering, subnormals and infinities.
 This does not expose an architectural floating-point CSR or enable F
 instructions in the decoder.
+
+## Standalone binary32 multiplication
+
+For any finite, nonzero input, encode its magnitude as an integer significand
+\(M\) times \(2^{E-23}\). A normal operand has a hidden leading bit and
+\(E=e-127\); a subnormal has no hidden bit and \(E=-126\).
+The exact integer product \(P=M_1 M_2\) fits in 48 bits, and the real
+magnitude is \(P 2^{E_1+E_2-46}\).
+
+Let \(k\) be the index of the highest set bit of \(P\) and
+\(q=E_1+E_2-46+k\). For \(q\geq-126\), keep 24 significant bits by
+shifting \(P\) right by \(k-23\) (a negative shift means left).
+For \(q<-126\), instead round directly in units of \(2^{-149}\), using
+shift \(-149-(E_1+E_2-46)\). This is one rounding operation, not an
+intermediate normal rounding followed by a subnormal shift.
+
+The discarded high bit and the OR of all lower discarded bits identify
+the halfway case and inexactness. RNE increments on greater-than-half
+or a half with an odd retained significand; RMM increments on a half
+or greater. RTZ truncates; RDN and RUP increment the magnitude only
+if the sign and inexactness require it. A 25th retained bit carries
+into the exponent; a rounded subnormal at \(2^{-126}\) becomes normal.
+Overflow selects signed infinity or largest finite according to the
+resolved rounding mode. Underflow is a tiny *and inexact* rounded result;
+exact subnormals and a result rounded to the least normal do not set UF.
+Quiet NaN propagation is canonical without NV; signaling NaNs and
+zero times infinity set NV.
+
+In `tb_talos_fpu.vhd`, the 46 literal operand pairs are each exercised
+with five modes. A separate integer reference can reproduce the expected
+values by expressing every binary32 finite magnitude and the exact product
+in units of \(2^{-298}\). Binary-search positive encodings for the
+adjacent representable values, comparing these integers rather than
+performing the RTL's leading-bit/shift algorithm. Use \(2^{128}\) as
+the virtual upper neighbor of the largest finite value to determine
+rounded overflow. Choose the neighbor according to distance, parity,
+sign and rounding mode; determine NX by exact equality and UF by the
+rounded exponent. Special values are classified separately. This covers
+normal rounding ties, exact and inexact subnormals, the least-normal
+boundary, directed overflow, signed zeros, and signaling versus quiet NaNs.
+All non-NaN RNE outcomes were additionally cross-checked against
+binary32 rounding of binary64 products (finite significand products are
+exact in binary64).
+
+The implementation is fixed-width VHDL with a 24-by-24 integer multiplier,
+bounded leading-bit scan, shift and sticky reduction. This proves neither
+timing closure nor the complete architectural F extension; the architectural
+capability remains RV32IM, and the floating-point unit is standalone.

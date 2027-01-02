@@ -65,6 +65,112 @@ begin
     process
         variable conversion_failures : natural := 0;
         variable conversion_cases : natural := 0;
+        type words_by_mode_t is array (0 to 4) of std_logic_vector(31 downto 0);
+        type flags_by_mode_t is array (0 to 4) of std_logic_vector(4 downto 0);
+        type modes_t is array (0 to 4) of std_logic_vector(2 downto 0);
+        constant MUL_MODES : modes_t := (RM_RNE, RM_RTZ, RM_RDN, RM_RUP, RM_RMM);
+        type mul_case_t is record
+            a, b : std_logic_vector(31 downto 0);
+            values : words_by_mode_t;
+            flags : flags_by_mode_t;
+        end record;
+        type mul_cases_t is array (natural range <>) of mul_case_t;
+        -- Expected results from exact dyadic integer magnitudes and
+        -- neighboring binary32 encodings, not the RTL normalization path.
+        constant MUL_CASES : mul_cases_t := (
+            (x"3F800000", x"3F800000", (x"3F800000", x"3F800000", x"3F800000", x"3F800000", x"3F800000"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"3F800001", x"3FC00000", (x"3FC00002", x"3FC00001", x"3FC00001", x"3FC00002", x"3FC00002"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"BF800001", x"3FC00000", (x"BFC00002", x"BFC00001", x"BFC00002", x"BFC00001", x"BFC00002"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"3F800003", x"3FC00000", (x"3FC00004", x"3FC00004", x"3FC00004", x"3FC00005", x"3FC00005"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"3FFFFFFF", x"3F800001", (x"40000000", x"40000000", x"40000000", x"40000001", x"40000000"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"00800000", x"3F000000", (x"00400000", x"00400000", x"00400000", x"00400000", x"00400000"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"00800000", x"3F7FFFFF", (x"00800000", x"007FFFFF", x"007FFFFF", x"00800000", x"00800000"),
+             ("00001", "00011", "00011", "00001", "00001")),
+            (x"80800000", x"3F7FFFFF", (x"80800000", x"807FFFFF", x"80800000", x"807FFFFF", x"80800000"),
+             ("00001", "00011", "00001", "00011", "00001")),
+            (x"00000001", x"3F000000", (x"00000000", x"00000000", x"00000000", x"00000001", x"00000001"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"80000001", x"3F000000", (x"80000000", x"80000000", x"80000001", x"80000000", x"80000001"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"00000003", x"3F000000", (x"00000002", x"00000001", x"00000001", x"00000002", x"00000002"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"00000001", x"40000000", (x"00000002", x"00000002", x"00000002", x"00000002", x"00000002"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"007FFFFF", x"3F800000", (x"007FFFFF", x"007FFFFF", x"007FFFFF", x"007FFFFF", x"007FFFFF"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"007FFFFF", x"40000000", (x"00FFFFFE", x"00FFFFFE", x"00FFFFFE", x"00FFFFFE", x"00FFFFFE"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"00000001", x"00000001", (x"00000000", x"00000000", x"00000000", x"00000001", x"00000000"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"80000001", x"00000001", (x"80000000", x"80000000", x"80000001", x"80000000", x"80000000"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"7F7FFFFF", x"40000000", (x"7F800000", x"7F7FFFFF", x"7F7FFFFF", x"7F800000", x"7F800000"),
+             ("00101", "00101", "00101", "00101", "00101")),
+            (x"FF7FFFFF", x"40000000", (x"FF800000", x"FF7FFFFF", x"FF800000", x"FF7FFFFF", x"FF800000"),
+             ("00101", "00101", "00101", "00101", "00101")),
+            (x"7F7FFFFF", x"3F800000", (x"7F7FFFFF", x"7F7FFFFF", x"7F7FFFFF", x"7F7FFFFF", x"7F7FFFFF"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"7F800000", x"00000000", (x"7FC00000", x"7FC00000", x"7FC00000", x"7FC00000", x"7FC00000"),
+             ("10000", "10000", "10000", "10000", "10000")),
+            (x"FF800000", x"80000000", (x"7FC00000", x"7FC00000", x"7FC00000", x"7FC00000", x"7FC00000"),
+             ("10000", "10000", "10000", "10000", "10000")),
+            (x"7FC00000", x"3F800000", (x"7FC00000", x"7FC00000", x"7FC00000", x"7FC00000", x"7FC00000"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"7F800001", x"3F800000", (x"7FC00000", x"7FC00000", x"7FC00000", x"7FC00000", x"7FC00000"),
+             ("10000", "10000", "10000", "10000", "10000")),
+            (x"FF800000", x"BF800000", (x"7F800000", x"7F800000", x"7F800000", x"7F800000", x"7F800000"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"80000000", x"3F800000", (x"80000000", x"80000000", x"80000000", x"80000000", x"80000000"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"00000000", x"BF800000", (x"80000000", x"80000000", x"80000000", x"80000000", x"80000000"),
+             ("00000", "00000", "00000", "00000", "00000")),
+            (x"1FAA70EE", x"7F538375", (x"5F8CD29A", x"5F8CD299", x"5F8CD299", x"5F8CD29A", x"5F8CD29A"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"80680C02", x"FF325B79", (x"4010FB0E", x"4010FB0D", x"4010FB0D", x"4010FB0E", x"4010FB0E"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"002FEE56", x"053A51BD", (x"00000000", x"00000000", x"00000000", x"00000001", x"00000000"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"1FD4EBEA", x"05182A41", (x"00000000", x"00000000", x"00000000", x"00000001", x"00000000"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"800D18BE", x"BF82E905", (x"000D64F9", x"000D64F8", x"000D64F8", x"000D64F9", x"000D64F9"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"1F85C8D2", x"BFBFD209", (x"9FC87D30", x"9FC87D30", x"9FC87D31", x"9FC87D30", x"9FC87D30"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"00379026", x"3FE6694D", (x"006404BA", x"006404B9", x"006404B9", x"006404BA", x"006404BA"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"C07A42BA", x"056472D1", (x"865F53AC", x"865F53AB", x"865F53AC", x"865F53AB", x"865F53AC"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"8058F48E", x"FF41F295", (x"4006C954", x"4006C954", x"4006C954", x"4006C955", x"4006C954"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"9FA5F9A2", x"85252C99", (x"00000000", x"00000000", x"00000000", x"00000001", x"00000000"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"004EE5F6", x"3F96A4DD", (x"005CDB1B", x"005CDB1B", x"005CDB1B", x"005CDB1C", x"005CDB1B"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"40708D8A", x"05051F61", (x"05FA2E0A", x"05FA2E09", x"05FA2E09", x"05FA2E0A", x"05FA2E0A"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"C02B045E", x"FF09A025", (x"7F800000", x"7F7FFFFF", x"7F7FFFFF", x"7F800000", x"7F800000"),
+             ("00101", "00101", "00101", "00101", "00101")),
+            (x"9FB59E72", x"7F6B6B29", (x"DFA70479", x"DFA70478", x"DFA70479", x"DFA70478", x"DFA70479"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"9FB2EFC6", x"BFE4046D", (x"201F60A4", x"201F60A4", x"201F60A4", x"201F60A5", x"201F60A4"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"9FC4CC5A", x"3FA32FF1", (x"9FFAE5F0", x"9FFAE5F0", x"9FFAE5F1", x"9FFAE5F0", x"9FFAE5F0"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"1FE0482E", x"FF12F1B5", (x"DF80BCED", x"DF80BCEC", x"DF80BCED", x"DF80BCEC", x"DF80BCED"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"1FE1B742", x"055B8DB9", (x"00000000", x"00000000", x"00000000", x"00000001", x"00000000"),
+             ("00011", "00011", "00011", "00011", "00011")),
+            (x"C060AD96", x"3FA787FD", (x"C0930896", x"C0930896", x"C0930897", x"C0930896", x"C0930896"),
+             ("00001", "00001", "00001", "00001", "00001")),
+            (x"8043FF2A", x"0527A481", (x"80000000", x"80000000", x"80000001", x"80000000", x"80000000"),
+             ("00011", "00011", "00011", "00011", "00011"))
+        );
         variable pipeline_failures : natural := 0;
         variable pipeline_cases : natural := 0;
 
@@ -140,7 +246,7 @@ begin
             conversion_cases := conversion_cases + 1;
             if resp_val /= '1' or resp_data /= expected or resp_flags /= expected_flags then
                 conversion_failures := conversion_failures + 1;
-                report fpu_op_t'image(operation) & " " & to_hstring(value) & " rm=" & to_hstring(mode) &
+                report fpu_op_t'image(operation) & " " & to_hstring(value) & " second=" & to_hstring(unused) & " rm=" & to_hstring(mode) &
                     " expected=" & to_hstring(expected) & "/" & to_hstring(expected_flags) &
                     " observed=" & to_hstring(resp_data) & "/" & to_hstring(resp_flags)
                     severity note;
@@ -393,6 +499,19 @@ begin
         report "Tagged pipeline controls: " & integer'image(pipeline_cases) &
             ", failures: " & integer'image(pipeline_failures);
         assert pipeline_failures = 0 report "FPU pipeline control failure" severity failure;
+
+        conversion_cases := 0;
+        conversion_failures := 0;
+        for c in MUL_CASES'range loop
+            for mode in MUL_MODES'range loop
+                check_signed_cvt(MUL_CASES(c).a, MUL_MODES(mode),
+                    MUL_CASES(c).values(mode), MUL_CASES(c).flags(mode),
+                    MUL_CASES(c).b, FPU_MUL);
+            end loop;
+        end loop;
+        report "Binary32 multiplication controls: " & integer'image(conversion_cases) &
+            ", failures: " & integer'image(conversion_failures);
+        assert conversion_failures = 0 report "Binary32 multiplication control failure" severity failure;
 
         report "[PASS] tb_talos_fpu verification successful.";
         std.env.stop;
