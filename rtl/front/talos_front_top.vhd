@@ -191,7 +191,8 @@ begin
             update_target    => btb_first.target,
             update_is_call   => btb_first.is_call,
             update_is_return => btb_first.is_return,
-            second_update    => btb_second
+            second_update    => btb_second,
+            query_accept     => fetch_accept
         );
 
     -- 3. Gshare Direction Predictor
