@@ -18,11 +18,13 @@ package talos_pkg is
     constant INSTR_WIDTH             : integer := 32;
     constant DATA_WIDTH              : integer := 32;
 
-    constant ARCH_REG_COUNT          : integer := 32;
-    constant ARCH_REG_BITS           : integer := 5;
+    -- x0-x31 use indices 0-31; 32-63 reserve independent FP mappings.
+    constant ARCH_INT_REG_COUNT      : integer := 32;
+    constant ARCH_REG_COUNT          : integer := 64;
+    constant ARCH_REG_BITS           : integer := 6;
 
-    constant PHYS_REG_COUNT          : integer := 64;
-    constant PHYS_REG_BITS           : integer := 6;
+    constant PHYS_REG_COUNT          : integer := 128;
+    constant PHYS_REG_BITS           : integer := 7;
 
     constant ROB_DEPTH               : integer := 32;
     constant ROB_INDEX_BITS          : integer := 5;
@@ -418,8 +420,8 @@ package body talos_pkg is
         variable result : ras_update_t := RAS_UPDATE_ZERO;
         variable rd_link, rs1_link : boolean;
     begin
-        rd_link := rd="00001" or rd="00101";
-        rs1_link := rs1="00001" or rs1="00101";
+        rd_link := unsigned(rd)=1 or unsigned(rd)=5;
+        rs1_link := unsigned(rs1)=1 or unsigned(rs1)=5;
         if op=BR_JAL then
             if rd_link then result.push:='1'; end if;
         elsif op=BR_JALR then

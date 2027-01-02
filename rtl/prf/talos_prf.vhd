@@ -13,8 +13,8 @@ use work.talos_pkg.all;
 
 entity talos_prf is
     generic (
-        PREGS    : integer := PHYS_REG_COUNT; -- 64
-        TAG_BITS : integer := PHYS_REG_BITS   -- 6
+        PREGS    : integer := PHYS_REG_COUNT;
+        TAG_BITS : integer := PHYS_REG_BITS
     );
     port (
         clk      : in  std_logic;

@@ -15,8 +15,8 @@ entity talos_checkpoint is
     generic (
         CKPT_ENTRIES : integer := 8;
         ID_BITS      : integer := 3;
-        TABLE_BITS   : integer := ARCH_REG_COUNT * PHYS_REG_BITS; -- 32 * 6 = 192
-        PREGS        : integer := PHYS_REG_COUNT;                -- 64
+        TABLE_BITS   : integer := ARCH_REG_COUNT * PHYS_REG_BITS; -- architectural mappings times tag width
+        PREGS        : integer := PHYS_REG_COUNT;                -- physical bank size
         GHR_BITS     : integer := 10;
         TOS_BITS     : integer := 5
     );

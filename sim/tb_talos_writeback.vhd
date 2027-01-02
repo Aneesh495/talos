@@ -11,7 +11,7 @@ architecture sim of tb_talos_writeback is
     signal clk : std_logic := '0';
     signal rst_n, flush, al, ast, agu, st, commit : std_logic := '0';
     signal rob : std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
-    signal tag : std_logic_vector(PHYS_REG_BITS-1 downto 0) := "100001";
+    signal tag : std_logic_vector(PHYS_REG_BITS-1 downto 0) := "0100001";
     signal op : mem_op_t := MEM_LW;
     signal addr, data : std_logic_vector(31 downto 0) := (others => '0');
     signal cv, ce : std_logic;
@@ -155,12 +155,12 @@ begin
             variable count : natural := 0;
             variable idx : natural;
         begin
-            arready <= '0'; tag <= "100011";
+            arready <= '0'; tag <= "0100011";
             issue_load(16#820#,22);
             for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
             assert arvalid='1' and araddr=x"00000820" severity failure;
-            tag <= "100100"; issue_load(16#824#,23);
-            tag <= "100101"; issue_load(16#825#,24,MEM_LBU);
+            tag <= "0100100"; issue_load(16#824#,23);
+            tag <= "0100101"; issue_load(16#825#,24,MEM_LBU);
             assert arvalid='1' and araddr=x"00000820" and cv='0'
                 report "Same-line load replaced stalled primary offer" severity failure;
             arready <= '1'; tick;
@@ -170,14 +170,14 @@ begin
                     rlast <= '1';
                     -- Allocate an unrelated warm hit on the RLAST edge,
                     -- issue it on the edge that publishes the refill cohort.
-                    rob <= "11001"; tag <= "100110"; addr <= x"00000C00"; op <= MEM_LW;
+                    rob <= "11001"; tag <= "0100110"; addr <= x"00000C00"; op <= MEM_LW;
                     al <= '1';
                 end if;
                 assert rready='1' and cv='0' severity failure;
                 tick;
             end loop;
             rvalid <= '0'; rlast <= '0'; al <= '0'; agu <= '1'; st <= '0'; tick; agu <= '0';
-            assert cv='1' and ce='0' and ci="11001" and ct="100110" and cd=word_at(16#C00#,0)
+            assert cv='1' and ce='0' and ci="11001" and ct="0100110" and cd=word_at(16#C00#,0)
                 report "Expected deliberate warm hit to win shared CDB" severity failure;
             tick;
             for n in 0 to 30 loop
@@ -202,24 +202,24 @@ begin
         end procedure;
         procedure late_join_target is
         begin
-            tag <= "100111"; issue_load(16#A60#,27);
+            tag <= "0100111"; issue_load(16#A60#,27);
             for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
             assert arvalid='1' and araddr=x"00000A60" severity failure;
             tick;
             for beat in 0 to 7 loop
                 rvalid <= '1'; rdata <= word_at(16#A60#,beat);
                 if beat=7 then
-                    rlast <= '1'; al <= '1'; rob <= "11100"; tag <= "101000";
+                    rlast <= '1'; al <= '1'; rob <= "11100"; tag <= "0101000";
                     addr <= x"00000A64"; op <= MEM_LW;
                 end if;
                 assert cv='0' and rready='1' severity failure;
                 tick;
             end loop;
             rvalid <= '0'; rlast <= '0'; al <= '0'; agu <= '1'; tick; agu <= '0';
-            assert cv='1' and ci="11011" and ct="100111" and cd=word_at(16#A60#,0)
+            assert cv='1' and ci="11011" and ct="0100111" and cd=word_at(16#A60#,0)
                 report "Primary load completion missing at refill publication" severity failure;
             tick;
-            assert cv='1' and ci="11100" and ct="101000" and cd=word_at(16#A60#,1)
+            assert cv='1' and ci="11100" and ct="0101000" and cd=word_at(16#A60#,1)
                 report "Load joining cache-install edge lost its receipt" severity failure;
             tick;
             for n in 0 to 10 loop
@@ -230,14 +230,14 @@ begin
         end procedure;
         procedure alignment_fault_during_refill is
         begin
-            tag <= "101001"; issue_load(16#4A00#,10);
+            tag <= "0101001"; issue_load(16#4A00#,10);
             for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
             assert arvalid='1' and araddr=x"00004A00" severity failure;
             tick;
             for beat in 0 to 7 loop
                 rvalid <= '1'; rdata <= word_at(16#4A00#,beat);
                 if beat=7 then
-                    rlast <= '1'; al <= '1'; rob <= "01011"; tag <= "101010";
+                    rlast <= '1'; al <= '1'; rob <= "01011"; tag <= "0101010";
                     addr <= x"00004A41"; op <= MEM_LW;
                 end if;
                 assert cv='0' and rready='1' severity failure;
@@ -248,7 +248,7 @@ begin
                 ct=(ct'range=>'0') and fault_addr=x"00004A41"
                 report "Misaligned AGU fault did not own the refill collision CDB" severity failure;
             tick;
-            assert cv='1' and ce='0' and ci="01010" and ct="101001" and cd=word_at(16#4A00#,0)
+            assert cv='1' and ce='0' and ci="01010" and ct="0101001" and cd=word_at(16#4A00#,0)
                 report "Independent pending refill lost after alignment fault" severity failure;
             tick;
             for n in 0 to 15 loop
@@ -317,16 +317,16 @@ begin
                 tick;
             end loop;
             assert count=3 report "Expected three load access faults; got " & integer'image(count) severity failure;
-            tag <= "100001"; cold_load(base,first_id);
+            tag <= "0100001"; cold_load(base,first_id);
             report "Failed read cohort delivered precise access faults, then retried from cold cache";
         end procedure;
         procedure stale_failed_load is
         begin
-            arready <= '0'; tag <= "101101"; issue_load(16#4600#,9);
+            arready <= '0'; tag <= "0101101"; issue_load(16#4600#,9);
             for n in 0 to 30 loop exit when arvalid='1'; tick; end loop;
             assert arvalid='1' and araddr=x"00004600" severity failure;
             flush <= '1'; tick; flush <= '0';
-            tag <= "101110"; issue_load(16#4620#,9);
+            tag <= "0101110"; issue_load(16#4620#,9);
             assert arvalid='1' and araddr=x"00004600" severity failure;
             arready <= '1'; tick;
             rvalid <= '1'; rdata <= word_at(16#4600#,0);

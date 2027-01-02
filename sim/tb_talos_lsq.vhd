@@ -26,7 +26,7 @@ architecture sim of tb_talos_lsq is
     signal alloc_load          : std_logic := '0';
     signal alloc_store         : std_logic := '0';
     signal alloc_rob_idx       : std_logic_vector(4 downto 0) := "00001";
-    signal alloc_rd_phys       : std_logic_vector(5 downto 0) := "100000";
+    signal alloc_rd_phys       : std_logic_vector(PHYS_REG_BITS-1 downto 0) := "0100000";
     signal alloc_mem_op        : mem_op_t := MEM_SW;
     signal lsq_ready           : std_logic;
 
@@ -35,7 +35,7 @@ architecture sim of tb_talos_lsq is
     signal agu_addr            : std_logic_vector(31 downto 0) := (others => '0');
     signal agu_data            : std_logic_vector(31 downto 0) := (others => '0');
     signal agu_rob_idx         : std_logic_vector(4 downto 0) := (others => '0');
-    signal agu_rd_phys         : std_logic_vector(5 downto 0) := (others => '0');
+    signal agu_rd_phys         : std_logic_vector(PHYS_REG_BITS-1 downto 0) := (others => '0');
     signal agu_mem_op          : mem_op_t := MEM_SW;
 
     signal dcache_req_val      : std_logic;
@@ -44,7 +44,7 @@ architecture sim of tb_talos_lsq is
     signal dcache_wr_data      : std_logic_vector(31 downto 0);
 
     signal fwd_cdb_val         : std_logic;
-    signal fwd_cdb_tag         : std_logic_vector(5 downto 0);
+    signal fwd_cdb_tag         : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal fwd_cdb_rob_idx     : std_logic_vector(4 downto 0);
     signal fwd_cdb_data        : std_logic_vector(31 downto 0);
 
@@ -56,7 +56,7 @@ architecture sim of tb_talos_lsq is
     signal fault_address       : std_logic_vector(31 downto 0) := x"80003000";
     signal fault_idx           : std_logic_vector(4 downto 0) := "00001";
     signal fault_cdb_val, fault_cdb_exc, fault_awvalid, fault_wvalid : std_logic;
-    signal fault_cdb_tag       : std_logic_vector(5 downto 0);
+    signal fault_cdb_tag       : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal fault_cdb_idx       : std_logic_vector(4 downto 0);
     signal fault_cdb_cause     : std_logic_vector(4 downto 0);
 
@@ -163,14 +163,14 @@ begin
         agu_val      <= '0';
 
         wait for 1 ns;
-        assert fwd_cdb_val = '1' and fwd_cdb_tag = "000000" and fwd_cdb_rob_idx = "00001"
+        assert fwd_cdb_val = '1' and fwd_cdb_tag = "0000000" and fwd_cdb_rob_idx = "00001"
             report "Store completion must carry ROB identity without a destination tag" severity failure;
         assert dcache_wr_val = '0' report "Store completion must not write the cache" severity failure;
 
         -- 2. Allocate and Execute a matching Load: lw at 0x80002000 (rob_idx 2, rd_phys 35)
         alloc_load    <= '1';
         alloc_rob_idx <= "00010";
-        alloc_rd_phys <= "100011"; -- tag 35
+        alloc_rd_phys <= "0100011"; -- tag 35
         alloc_mem_op  <= MEM_LW;
         wait until rising_edge(clk);
         alloc_load    <= '0';
@@ -180,7 +180,7 @@ begin
         agu_is_store <= '0';
         agu_addr     <= x"80002000";
         agu_rob_idx  <= "00010";
-        agu_rd_phys  <= "100011";
+        agu_rd_phys  <= "0100011";
         agu_mem_op   <= MEM_LW;
         wait until rising_edge(clk);
         agu_val      <= '0';
@@ -189,7 +189,7 @@ begin
         wait for 1 ns;
         assert fwd_cdb_val = '1' report "Store-to-load forwarding was not triggered" severity failure;
         assert fwd_cdb_data = x"CAFEBABE" report "Forwarded data mismatch" severity failure;
-        assert fwd_cdb_tag = "100011" report "Forwarded tag mismatch" severity failure;
+        assert fwd_cdb_tag = "0100011" report "Forwarded tag mismatch" severity failure;
 
         -- 4. Commit Store instruction from ROB
         commit_store   <= '1';

@@ -179,6 +179,10 @@ begin
                 assert dest = count + 1
                     report "Retirement register mismatch: expected x" & integer'image(count+1) &
                            ", got x" & integer'image(dest) severity failure;
+                if count=0 then
+                    assert tag >= 64 report "First real CPU destination must use a high physical tag" severity failure;
+                    report "First architectural retirement uses physical tag " & natural'image(tag);
+                end if;
                 assert written(tag) report "Retirement before destination value was broadcast" severity failure;
                 assert values(tag) = expected(count)
                     report "Retirement value mismatch x" & integer'image(dest) &

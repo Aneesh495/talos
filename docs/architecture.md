@@ -6,7 +6,7 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
 
 ## 1. Architectural Highlights
 
-- **Instruction Set**: RISC-V RV32IMF (User-level ISA version 20191213) plus Machine-Mode Privileged Architecture (version 20211203) as the design target; full architectural conformance remains unverified. The current `misa` reports RV32IM only. The 32-entry architectural integer rename map and absent FP CSR bank cannot support architectural F yet; the FP unit remains separately exercised. See [machine ISA capability](machine-isa-capability.md).
+- **Instruction Set**: RISC-V RV32IMF (User-level ISA version 20191213) plus Machine-Mode Privileged Architecture (version 20211203) as the design target; full architectural conformance remains unverified. The current `misa` reports RV32IM only. The independent reserved FP mapping slots do not enable FP operand decoding or CSR state; the FP unit remains separately exercised. See [machine ISA capability](machine-isa-capability.md).
 - **Fetch Width**: Dual-instruction (64-bit) decoupled fetch with 8-entry instruction fetch queue.
 - **Branch Prediction**:
   - Combined Gshare dynamic two-level predictor (1024-entry pattern history table, 10-bit speculative and committed conditional histories); physical direction-table training is retirement-qualified.
@@ -14,7 +14,7 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
   - 16-entry Return Address Stack (RAS) whose integrated core mode consumes ordered retired x1/x5 call/return hints; standalone speculative pointer recovery does not restore overwritten contents.
 - **Execution Paradigm**: Out-of-order execution with in-order retirement using an explicit Physical Register File (PRF).
 - **Register Renaming**: Speculative Register Alias Table (RAT) supporting intra-cycle dual-instruction RAW forwarding. The eight-entry checkpoint component remains separately testable; the core instead uses committed-map recovery at retirement.
-- **Physical Register File**: 64 physical registers (32 architectural baseline + 32 speculative in-flight registers) with ten combinational read ports and six CDB bypass/write channels.
+- **Physical Register File**: 128 physical registers (64 initial mappings + 64 initially free tags) with ten combinational read ports and six CDB bypass/write channels.
 - **Execution Windows**:
   - 32-entry circular Reorder Buffer (ROB) supporting dual-instruction in-order commit.
   - Distributed reservation stations: 8-entry ALU/Branch, 4-entry Multiplier/Divider, 8-entry Memory, 4-entry Floating-Point Unit.
@@ -132,10 +132,10 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
 ## 4. Register Renaming Paradigm
 
 Talos implements an explicit physical register renaming scheme:
-- 32 architectural registers (`x0` through `x31`) are mapped to a pool of 64 physical registers (`p0` through `p63`).
-- At system reset, architectural register `xi` is mapped to physical register `pi` in both the Speculative Register Alias Table (sRAT) and the Committed Register Alias Table (cRAT).
-- Physical registers `p32` through `p63` are initialized into the Physical Register Free List.
-- The isolated free-list and alias-table entities support configurable bank geometry. The native rename testbench exhausts an 8-entry allocator and a 128-entry allocator with 64 initial mappings, then tests a 64-address/128-tag speculative and committed table through WAW/RAW forwarding, full-width completion and rollback. The production rename wrapper still uses the package's 32 integer architectural addresses and 64 physical tags; these component tests are not a widened CPU or architectural RV32F acceptance test. RAT and physical-register-file completion inputs are packed per channel at the configured tag width (`cdb_valid`, `cdb_tags`), with PRF data in `cdb_values`; the existing wrapper adapts its CDB record bus without truncating the default tag width. The isolated 128-entry PRF test compares same-cycle value forwarding against stored values on all ten read ports and exercises simultaneous distinct tags on six channels, including the hardwired p0 and upper tags. Valid completion tags are required to identify distinct live destinations; no change to duplicate-channel arbitration is implied.
+- Architectural mapping slots 0–31 are integer registers x0–x31; slots 32–63 reserve independent FP mappings but are not exposed by enabled instruction decoding. The unified pool contains p0–p127.
+- At system reset, architectural slot i is mapped to physical register pi in both the Speculative Register Alias Table (sRAT) and the Committed Register Alias Table (cRAT).
+- Physical registers `p64` through `p127` are initialized into the Physical Register Free List.
+- The isolated free-list and alias-table entities support configurable bank geometry. The native rename testbench exhausts an 8-entry allocator and a 128-entry allocator with 64 initial mappings, then tests a 64-address/128-tag speculative and committed table through WAW/RAW forwarding, full-width completion and rollback. The integrated CPU now uses six-bit mapping addresses and seven-bit physical tags. Native addressed RV32IM retirement verifies a high physical destination and its dependent consumers. The upper 32 mapping slots remain reserved, not enabled as architectural F; these checks are not an RV32F conformance test. RAT and physical-register-file completion inputs are packed per channel at the configured tag width (`cdb_valid`, `cdb_tags`), with PRF data in `cdb_values`; the existing wrapper adapts its CDB record bus without truncating the default tag width. The isolated 128-entry PRF test compares same-cycle value forwarding against stored values on all ten read ports and exercises simultaneous distinct tags on six channels, including the hardwired p0 and upper tags. Valid completion tags are required to identify distinct live destinations; no change to duplicate-channel arbitration is implied.
 - When an instruction with a destination register is dispatched:
   1. A new physical register `P_new` is popped from the Free List.
   2. The old mapping `P_old` in the sRAT is recorded in the allocated Reorder Buffer entry.

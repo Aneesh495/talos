@@ -73,11 +73,11 @@ begin
         push_pkt0.valid     <= '1';
         push_pkt0.pc        <= x"80000020";
         push_pkt0.alu_op    <= ALU_ADD;
-        push_pkt0.rs1_phys  <= "101101"; -- tag 45
+        push_pkt0.rs1_phys  <= "0101101"; -- tag 45
         push_pkt0.rs1_ready <= '0';      -- pending producer!
-        push_pkt0.rs2_phys  <= "000000"; -- zero
+        push_pkt0.rs2_phys  <= "0000000"; -- zero
         push_pkt0.rs2_ready <= '1';
-        push_pkt0.rd_phys   <= "110000"; -- tag 48
+        push_pkt0.rd_phys   <= "0110000"; -- tag 48
         push_pkt0.has_dest  <= '1';
         wait until rising_edge(clk);
         push_val0 <= '0';
@@ -90,7 +90,7 @@ begin
 
         -- 2. Broadcast tag p45 on CDB (Producer completes execution)
         cdb_bus(0).valid    <= '1';
-        cdb_bus(0).phys_tag <= "101101"; -- matches tag 45
+        cdb_bus(0).phys_tag <= "0101101"; -- matches tag 45
         cdb_bus(0).value    <= x"0000002A"; -- result 42
         wait until rising_edge(clk);
         cdb_bus <= (others => CDB_ENTRY_ZERO);
@@ -98,7 +98,7 @@ begin
         -- 3. Now operands are satisfied: instruction should wake up and issue!
         wait for 1 ns;
         assert issue_val0 = '1' report "Instruction failed to wake up and issue" severity failure;
-        assert issue_pkt0.rd_phys = "110000" report "Issued packet rd tag mismatch" severity failure;
+        assert issue_pkt0.rd_phys = "0110000" report "Issued packet rd tag mismatch" severity failure;
 
         wait until rising_edge(clk);
         wait for 1 ns;
