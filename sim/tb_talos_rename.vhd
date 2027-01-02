@@ -47,6 +47,9 @@ architecture sim of tb_talos_rename is
     signal wr_grant0, wr_grant1, wr_phys0, wr_phys1, wr_old0, wr_old1 : std_logic_vector(6 downto 0) := (others => '0');
     signal wr_src_ready0, wr_src_ready1 : std_logic;
     signal wr_cdb_valid : std_logic_vector(CDB_CHANNELS-1 downto 0) := (others => '0');
+    signal wr_cdb_values : std_logic_vector(CDB_CHANNELS*XLEN-1 downto 0) := (others => '0');
+    type prf_read_array is array (0 to 9) of std_logic_vector(XLEN-1 downto 0);
+    signal wide_prf_read : prf_read_array;
     signal wr_cdb_tags : std_logic_vector(CDB_CHANNELS*7-1 downto 0) := (others => '0');
     signal wr_saved_table, wr_committed : std_logic_vector(447 downto 0) := (others => '0');
     signal wr_saved_ready : std_logic_vector(127 downto 0) := (others => '0');
@@ -130,6 +133,22 @@ begin
             old_rd_phys1 => wr_old1, cdb_valid => wr_cdb_valid, cdb_tags => wr_cdb_tags,
             restore_valid => wr_restore, restore_rat_table => wr_saved_table, restore_ready_mask => wr_saved_ready,
             current_rat_table => rat_table_wide, current_ready_mask => rat_ready_wide
+        );
+    wide_prf : entity work.talos_prf
+        generic map (PREGS => 128, TAG_BITS => 7)
+        port map (
+            clk => clk, rst_n => rst_n,
+            raddr0 => wr_phys0, rdata0 => wide_prf_read(0),
+            raddr1 => wr_phys1, rdata1 => wide_prf_read(1),
+            raddr2 => "0000000", rdata2 => wide_prf_read(2),
+            raddr3 => "0111111", rdata3 => wide_prf_read(3),
+            raddr4 => "1000000", rdata4 => wide_prf_read(4),
+            raddr5 => "1111111", rdata5 => wide_prf_read(5),
+            raddr6 => "0000001", rdata6 => wide_prf_read(6),
+            raddr7 => "0100000", rdata7 => wide_prf_read(7),
+            raddr8 => "1111110", rdata8 => wide_prf_read(8),
+            raddr9 => "1111111", rdata9 => wide_prf_read(9),
+            cdb_valid => wr_cdb_valid, cdb_tags => wr_cdb_tags, cdb_values => wr_cdb_values
         );
     wide_crat : entity work.talos_crat
         generic map (ARCH_REGS => 64, TAG_BITS => 7, ARCH_BITS => 6)
@@ -479,11 +498,15 @@ begin
             "Wide RAT retains final same-register destination, initially unready");
         wr_cdb_valid(0) <= '1';
         wr_cdb_tags(6 downto 0) <= std_logic_vector(to_unsigned(63,7));
+        wr_cdb_values(XLEN-1 downto 0) <= x"11223344";
         wait for 1 ns;
-        verify(wr_src_ready0 = '0', "Low-tag broadcast must not alias p127");
+        verify(wr_src_ready0 = '0' and wide_prf_read(0) = x"00000000" and
+            wide_prf_read(3) = x"11223344", "Low-tag broadcast must not alias p127");
         wr_cdb_tags(6 downto 0) <= std_logic_vector(to_unsigned(127,7));
+        wr_cdb_values(XLEN-1 downto 0) <= x"A5A55A5A";
         wait for 1 ns;
-        verify(wr_src_ready0 = '1', "Same-edge completion of full-width tag");
+        verify(wr_src_ready0 = '1' and wide_prf_read(0) = x"A5A55A5A",
+            "Same-edge completion and value bypass of full-width renamed tag");
         wr_commit0 <= '1';
         wr_commit1 <= '1';
         wait until rising_edge(clk);
@@ -500,6 +523,44 @@ begin
             rat_ready_wide(127) = '0' and unsigned(wr_committed(447 downto 441)) = 127,
             "Speculative rollback restores upper mapping without changing committed map");
         wr_restore <= '0';
+
+        -- Exercise six independent completion channels through all ten
+        -- read ports of a 128-entry PRF; compare bypass and stored values.
+        wr_cdb_valid <= (others => '1');
+        wr_cdb_tags(6 downto 0) <= "0000000";
+        wr_cdb_tags(13 downto 7) <= "0111111";
+        wr_cdb_tags(20 downto 14) <= "1000000";
+        wr_cdb_tags(27 downto 21) <= "1111111";
+        wr_cdb_tags(34 downto 28) <= "0000001";
+        wr_cdb_tags(41 downto 35) <= "1111110";
+        wr_cdb_values(31 downto 0) <= x"FFFFFFFF";
+        wr_cdb_values(63 downto 32) <= x"0000003F";
+        wr_cdb_values(95 downto 64) <= x"00000040";
+        wr_cdb_values(127 downto 96) <= x"0000007F";
+        wr_cdb_values(159 downto 128) <= x"00000001";
+        wr_cdb_values(191 downto 160) <= x"0000007E";
+        wait for 1 ns;
+        verify(wide_prf_read(0) = x"0000003F" and wide_prf_read(1) = x"0000003F" and
+            wide_prf_read(2) = x"00000000" and wide_prf_read(3) = x"0000003F" and
+            wide_prf_read(4) = x"00000040" and wide_prf_read(5) = x"0000007F" and
+            wide_prf_read(6) = x"00000001" and wide_prf_read(7) = x"00000000" and
+            wide_prf_read(8) = x"0000007E" and wide_prf_read(9) = x"0000007F",
+            "Every wide read port sees its exact same-cycle completion; p0 ignores writes");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        wr_cdb_valid <= (others => '0');
+        wait for 1 ns;
+        verify(wide_prf_read(0) = x"0000003F" and wide_prf_read(1) = x"0000003F" and
+            wide_prf_read(2) = x"00000000" and wide_prf_read(3) = x"0000003F" and
+            wide_prf_read(4) = x"00000040" and wide_prf_read(5) = x"0000007F" and
+            wide_prf_read(6) = x"00000001" and wide_prf_read(7) = x"00000000" and
+            wide_prf_read(8) = x"0000007E" and wide_prf_read(9) = x"0000007F",
+            "Stored data agrees with bypass across the full tag geometry");
+        rst_n <= '0';
+        wait for 1 ns;
+        for k in wide_prf_read'range loop
+            verify(wide_prf_read(k) = x"00000000", "Expanded register file clears on reset");
+        end loop;
 
         report "Integrated rename admission failures: " & natural'image(errors);
         assert errors = 0 report "Free-list admission controls failed" severity failure;

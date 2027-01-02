@@ -1,6 +1,6 @@
 -- ==============================================================================
 -- Talos: Synthesizable Dual-Issue Out-of-Order RISC-V Processor Core
--- Physical Register File: 64-Entry Multi-Port Register File with CDB Write Bypass
+-- Physical Register File: Configurable Multi-Port Register File with CDB Write Bypass
 -- Standard: VHDL-2008
 -- ==============================================================================
 
@@ -49,7 +49,9 @@ entity talos_prf is
         rdata9   : out std_logic_vector(XLEN-1 downto 0);
 
         -- Common Data Bus Write Ports (6 Concurrent Channels)
-        cdb_bus  : in  cdb_bus_t
+        cdb_valid  : in std_logic_vector(CDB_CHANNELS-1 downto 0);
+        cdb_tags   : in std_logic_vector(CDB_CHANNELS*TAG_BITS-1 downto 0);
+        cdb_values : in std_logic_vector(CDB_CHANNELS*XLEN-1 downto 0)
     );
 end entity talos_prf;
 
@@ -58,11 +60,24 @@ architecture rtl of talos_prf is
     type reg_array_t is array (0 to PREGS-1) of std_logic_vector(XLEN-1 downto 0);
     signal reg_file : reg_array_t := (others => (others => '0'));
 
+    function required_bits(entries : integer) return natural is
+        variable n : integer := entries-1;
+        variable bits : natural := 0;
+    begin
+        while n > 0 loop
+            n := n / 2;
+            bits := bits + 1;
+        end loop;
+        return bits;
+    end function;
+
     -- Read port with priority CDB bypass
     function read_with_bypass(
         addr     : std_logic_vector(TAG_BITS-1 downto 0);
         storage  : reg_array_t;
-        cdb      : cdb_bus_t
+        valids   : std_logic_vector(CDB_CHANNELS-1 downto 0);
+        tags     : std_logic_vector(CDB_CHANNELS*TAG_BITS-1 downto 0);
+        values   : std_logic_vector(CDB_CHANNELS*XLEN-1 downto 0)
     ) return std_logic_vector is
         variable a_int : integer range 0 to PREGS-1;
     begin
@@ -74,8 +89,8 @@ architecture rtl of talos_prf is
 
         -- Intra-cycle bypass: Check active CDB broadcasts
         for c in 0 to CDB_CHANNELS-1 loop
-            if cdb(c).valid = '1' and cdb(c).phys_tag = addr then
-                return cdb(c).value;
+            if valids(c) = '1' and tags((c+1)*TAG_BITS-1 downto c*TAG_BITS) = addr then
+                return values((c+1)*XLEN-1 downto c*XLEN);
             end if;
         end loop;
 
@@ -85,17 +100,20 @@ architecture rtl of talos_prf is
 
 begin
 
+    assert PREGS >= 2 and TAG_BITS >= required_bits(PREGS)
+        report "Physical register file geometry cannot represent all entries" severity failure;
+
     -- Combinational Read Ports
-    rdata0 <= read_with_bypass(raddr0, reg_file, cdb_bus);
-    rdata1 <= read_with_bypass(raddr1, reg_file, cdb_bus);
-    rdata2 <= read_with_bypass(raddr2, reg_file, cdb_bus);
-    rdata3 <= read_with_bypass(raddr3, reg_file, cdb_bus);
-    rdata4 <= read_with_bypass(raddr4, reg_file, cdb_bus);
-    rdata5 <= read_with_bypass(raddr5, reg_file, cdb_bus);
-    rdata6 <= read_with_bypass(raddr6, reg_file, cdb_bus);
-    rdata7 <= read_with_bypass(raddr7, reg_file, cdb_bus);
-    rdata8 <= read_with_bypass(raddr8, reg_file, cdb_bus);
-    rdata9 <= read_with_bypass(raddr9, reg_file, cdb_bus);
+    rdata0 <= read_with_bypass(raddr0, reg_file, cdb_valid, cdb_tags, cdb_values);
+    rdata1 <= read_with_bypass(raddr1, reg_file, cdb_valid, cdb_tags, cdb_values);
+    rdata2 <= read_with_bypass(raddr2, reg_file, cdb_valid, cdb_tags, cdb_values);
+    rdata3 <= read_with_bypass(raddr3, reg_file, cdb_valid, cdb_tags, cdb_values);
+    rdata4 <= read_with_bypass(raddr4, reg_file, cdb_valid, cdb_tags, cdb_values);
+    rdata5 <= read_with_bypass(raddr5, reg_file, cdb_valid, cdb_tags, cdb_values);
+    rdata6 <= read_with_bypass(raddr6, reg_file, cdb_valid, cdb_tags, cdb_values);
+    rdata7 <= read_with_bypass(raddr7, reg_file, cdb_valid, cdb_tags, cdb_values);
+    rdata8 <= read_with_bypass(raddr8, reg_file, cdb_valid, cdb_tags, cdb_values);
+    rdata9 <= read_with_bypass(raddr9, reg_file, cdb_valid, cdb_tags, cdb_values);
 
     -- Synchronous Write Ports from CDB
     process(clk, rst_n)
@@ -105,10 +123,10 @@ begin
             reg_file <= (others => (others => '0'));
         elsif rising_edge(clk) then
             for c in 0 to CDB_CHANNELS-1 loop
-                if cdb_bus(c).valid = '1' then
-                    tag_int := to_integer(unsigned(cdb_bus(c).phys_tag));
+                if cdb_valid(c) = '1' then
+                    tag_int := to_integer(unsigned(cdb_tags((c+1)*TAG_BITS-1 downto c*TAG_BITS)));
                     if tag_int /= 0 then
-                        reg_file(tag_int) <= cdb_bus(c).value;
+                        reg_file(tag_int) <= cdb_values((c+1)*XLEN-1 downto c*XLEN);
                     end if;
                 end if;
             end loop;
