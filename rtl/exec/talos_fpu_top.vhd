@@ -65,7 +65,7 @@ architecture rtl of talos_fpu_top is
             when FPU_FEQ | FPU_FLT | FPU_FLE | FPU_CVT_W_S | FPU_CVT_S_W |
                  FPU_FMIN | FPU_FMAX | FPU_FSGNJ | FPU_FSGNJN | FPU_FSGNJX |
                  FPU_FMV_X_W | FPU_FMV_W_X | FPU_FCLASS |
-                 FPU_CVT_WU_S | FPU_CVT_S_WU | FPU_DIV => return true;
+                 FPU_CVT_WU_S | FPU_CVT_S_WU | FPU_DIV | FPU_SQRT => return true;
             when others => return false;
         end case;
     end function;
@@ -409,6 +409,95 @@ architecture rtl of talos_fpu_top is
         end if;
     end procedure;
 
+    -- Positive finite binary32 square roots are always normal.  Consume the
+    -- exact 48-bit scaled radicand two bits at a time, retaining the integer
+    -- root and remainder; rounding uses the exact squared midpoint.
+    procedure sqrt_binary32(
+        value : in std_logic_vector(31 downto 0);
+        mode : in std_logic_vector(2 downto 0);
+        variable result : out std_logic_vector(31 downto 0);
+        variable exceptions : out std_logic_vector(4 downto 0)
+    ) is
+        variable significand : unsigned(24 downto 0);
+        variable radicand : unsigned(47 downto 0);
+        variable root : unsigned(24 downto 0);
+        variable remainder, trial : unsigned(25 downto 0);
+        variable exponent : integer range -150 to 128;
+        variable midpoint_left, midpoint_right : unsigned(27 downto 0);
+        variable increment : boolean;
+    begin
+        result := (others => '0');
+        exceptions := (others => '0');
+        if mode /= RM_RNE and mode /= RM_RTZ and mode /= RM_RDN and
+           mode /= RM_RUP and mode /= RM_RMM then
+            result := FP32_CANONICAL_QNAN;
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            return;
+        end if;
+        if fp_is_nan(value) then
+            result := FP32_CANONICAL_QNAN;
+            if fp_is_snan(value) then exceptions(FP_FLAG_NV_BIT) := '1'; end if;
+            return;
+        elsif fp_is_zero(value) then
+            result := value; -- including negative zero
+            return;
+        elsif value(31) = '1' then
+            result := FP32_CANONICAL_QNAN;
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            return;
+        elsif fp_is_inf(value) then
+            result := value;
+            return;
+        end if;
+
+        significand := resize(unsigned(value(22 downto 0)), significand'length);
+        exponent := -126;
+        if value(30 downto 23) /= x"00" then
+            significand(23) := '1';
+            exponent := to_integer(unsigned(value(30 downto 23))) - 127;
+        end if;
+        for i in 1 to 23 loop
+            if significand(23) = '0' then
+                significand := shift_left(significand, 1);
+                exponent := exponent - 1;
+            end if;
+        end loop;
+        if exponent mod 2 /= 0 then
+            significand := shift_left(significand, 1);
+            exponent := exponent - 1;
+        end if;
+        exponent := exponent / 2;
+        radicand := shift_left(resize(significand, radicand'length), 23);
+        root := (others => '0');
+        remainder := (others => '0');
+        for i in 23 downto 0 loop
+            remainder := shift_left(remainder, 2);
+            remainder(1 downto 0) := radicand(2*i+1 downto 2*i);
+            trial := shift_left(resize(root, trial'length), 2);
+            trial(0) := '1';
+            root := shift_left(root, 1);
+            if remainder >= trial then
+                remainder := remainder - trial;
+                root(0) := '1';
+            end if;
+        end loop;
+        -- N=q^2+r. sqrt(N) is above q+1/2 iff 4r>4q+1.
+        -- Equality is impossible because the right side is odd.
+        midpoint_left := shift_left(resize(remainder, midpoint_left'length), 2);
+        midpoint_right := shift_left(resize(root, midpoint_right'length), 2);
+        midpoint_right(0) := '1';
+        increment := (mode = RM_RUP and remainder /= 0) or
+            ((mode = RM_RNE or mode = RM_RMM) and midpoint_left > midpoint_right);
+        if increment then root := root + 1; end if;
+        if root(24) = '1' then
+            root := shift_right(root, 1);
+            exponent := exponent + 1;
+        end if;
+        if remainder /= 0 then exceptions(FP_FLAG_NX_BIT) := '1'; end if;
+        result(30 downto 23) := std_logic_vector(to_unsigned(exponent + 127, 8));
+        result(22 downto 0) := std_logic_vector(root(22 downto 0));
+    end procedure;
+
 begin
 
     add_req <= req_val when flush = '0' and (fpu_op = FPU_ADD or fpu_op = FPU_SUB) else '0';
@@ -467,6 +556,8 @@ begin
 
                 if fpu_op = FPU_DIV then
                     divide_binary32(s1_f, s2_f, rm, res, flags);
+                elsif fpu_op = FPU_SQRT then
+                    sqrt_binary32(s1_f, rm, res, flags);
                 elsif fpu_op = FPU_CVT_W_S or fpu_op = FPU_CVT_WU_S then
                     convert_binary32_to_word(s1_f, rm, res, flags, fpu_op = FPU_CVT_WU_S);
                 elsif fpu_op = FPU_CVT_S_W or fpu_op = FPU_CVT_S_WU then

@@ -348,6 +348,10 @@ begin
                             when "0000100" => pkt.fpu_op := FPU_SUB;
                             when "0001000" => pkt.fpu_op := FPU_MUL;
                             when "0001100" => pkt.fpu_op := FPU_DIV;
+                            when "0101100" =>
+                                pkt.fpu_op := FPU_SQRT;
+                                pkt.rs2_arch := (others=>'0');
+                                if rs2/="00000" then pkt.illegal_op := '1'; end if;
                             when "1100000" =>
                                 if rs2="00000" then pkt.fpu_op := FPU_CVT_W_S;
                                 elsif rs2="00001" then pkt.fpu_op := FPU_CVT_WU_S;
@@ -406,7 +410,7 @@ begin
                             when others =>
                                 pkt.illegal_op := '1';
                         end case;
-                        if (funct7="0000000" or funct7="0000100" or funct7="0001000" or funct7="0001100" or
+                        if (funct7="0000000" or funct7="0000100" or funct7="0001000" or funct7="0001100" or funct7="0101100" or
                             funct7="1100000" or funct7="1101000") and funct3/="111" and unsigned(funct3)>4 then
                             pkt.illegal_op := '1';
                         end if;

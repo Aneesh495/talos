@@ -147,6 +147,12 @@ begin
         check_fp(x"18107053",FPU_DIV,32,33,32,'1',"111");
         check_fp_illegal(x"18105153");
         check_fp_illegal(x"18106153");
+        check_illegal(x"58000153","Unimplemented FSQRT.S in default ISA");
+        check_fp(x"58000153",FPU_SQRT,32,0,34,'1',"000");
+        check_fp(x"5800F053",FPU_SQRT,33,0,32,'1',"111");
+        check_fp_illegal(x"58100153");
+        check_fp_illegal(x"58005153");
+        check_fp_illegal(x"58006153");
         instr<=x"0020A187"; wait for 2 ns;
         assert packet.illegal_op='1' and fp_packet.illegal_op='0' and fp_packet.fp_mem='1' and
                fp_packet.fu_type=FU_MEM and fp_packet.mem_op=MEM_LW and

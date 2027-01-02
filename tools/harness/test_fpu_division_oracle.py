@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate literal FDIV.S controls using rational neighboring encodings.
+"""Validate literal FDIV.S and FSQRT.S controls using rational neighboring encodings.
 
 This checker is independent of the VHDL restoring quotient and normalization.
 It treats the binary32 bit patterns as an ordered set of exact rationals
@@ -74,6 +74,39 @@ def division(lhs: int, rhs: int, mode: str) -> tuple[int, int]:
     return sign | rounded, NX | (UF if rounded < 0x00800000 else 0)
 
 
+
+def square_root(word: int, mode: str) -> tuple[int, int]:
+    if mode not in MODES:
+        raise ValueError("Unsupported rounding mode")
+    magnitude = word & 0x7FFFFFFF
+    if magnitude > INFINITY:
+        return QUIET_NAN, 0 if magnitude & 0x400000 else NV
+    if magnitude == 0:
+        return word, 0
+    if word >> 31:
+        return QUIET_NAN, NV
+    if magnitude == INFINITY:
+        return word, 0
+    exact = finite(magnitude)
+    lo, hi = 0, MAX_FINITE
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if finite(mid) ** 2 <= exact:
+            lo = mid
+        else:
+            hi = mid - 1
+    lower = finite(lo)
+    if lower ** 2 == exact:
+        return lo, 0
+    upper = finite(lo + 1)
+    midpoint_squared = ((lower + upper) / 2) ** 2
+    increment = mode == "RUP" or (
+        mode in ("RNE", "RMM") and
+        (exact > midpoint_squared or (exact == midpoint_squared and (mode == "RMM" or lo % 2)))
+    )
+    return lo + int(increment), NX
+
+
 class DivisionOracleTest(unittest.TestCase):
     def test_special_values_and_boundaries(self):
         self.assertEqual(division(0x3F800000, 0, "RNE"), (INFINITY, DZ))
@@ -105,6 +138,25 @@ class DivisionOracleTest(unittest.TestCase):
             with self.subTest(a=a, b=b, mode=mode):
                 self.assertEqual(division(left, right, mode), (int(expected, 16), int(flags, 2)))
         self.assertEqual(len(coverage), 82)
+        self.assertTrue(all(modes == set(MODES) for modes in coverage.values()))
+
+
+    def test_sqrt_literal_controls(self):
+        source = (Path(__file__).resolve().parents[2] / "sim" / "tb_talos_fpu.vhd").read_text()
+        pattern = re.compile(
+            r'check_signed_cvt\(x"([0-9A-F]{8})", RM_(RNE|RTZ|RDN|RUP|RMM), '
+            r'x"([0-9A-F]{8})", "([01]{5})", x"7FC01234", FPU_SQRT\);'
+        )
+        controls = pattern.findall(source)
+        self.assertEqual(len(controls), 270)
+        coverage = {}
+        for a, mode, expected, flags in controls:
+            modes = coverage.setdefault(a, set())
+            self.assertNotIn(mode, modes)
+            modes.add(mode)
+            with self.subTest(a=a, mode=mode):
+                self.assertEqual(square_root(int(a, 16), mode), (int(expected, 16), int(flags, 2)))
+        self.assertEqual(len(coverage), 54)
         self.assertTrue(all(modes == set(MODES) for modes in coverage.values()))
 
 
