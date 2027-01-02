@@ -1,6 +1,6 @@
 # Talos Microarchitecture: System Architecture and Specification
 
-Talos is a synthesizable, dual-issue speculative out-of-order execution processor core targeting the RISC-V RV32IMF instruction set architecture in strict VHDL-2008. The microarchitecture employs explicit register renaming with a unified physical register file (MIPS R10k / Alpha 21264 style), distributed reservation stations, a circular reorder buffer supporting precise architectural exceptions, speculative branch checkpointing, and a high-performance non-blocking memory subsystem with store-to-load forwarding and miss status holding registers (MSHRs).
+Talos is a synthesizable, dual-issue speculative out-of-order execution processor core targeting the RISC-V RV32IMF instruction set architecture in strict VHDL-2008. The microarchitecture employs explicit register renaming with a unified physical register file (MIPS R10k / Alpha 21264 style), distributed reservation stations, a circular reorder buffer supporting precise architectural exceptions, retirement-based architectural redirect recovery with a separately exercised speculative checkpoint component, and an experimental non-blocking memory subsystem with store-to-load forwarding and miss status holding registers (MSHRs).
 
 ---
 
@@ -9,11 +9,11 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
 - **Instruction Set**: RISC-V RV32IMF (User-level ISA version 20191213) plus Machine-Mode Privileged Architecture (version 20211203) as the design target; full architectural conformance remains unverified.
 - **Fetch Width**: Dual-instruction (64-bit) decoupled fetch with 8-entry instruction fetch queue.
 - **Branch Prediction**:
-  - Combined Gshare dynamic two-level predictor (1024-entry pattern history table, 10-bit global history register).
-  - 2-way set-associative Branch Target Buffer (128 sets, 256 entries).
-  - 16-entry Return Address Stack (RAS) with speculative top-of-stack recovery.
+  - Combined Gshare dynamic two-level predictor (1024-entry pattern history table, 10-bit speculative and committed conditional histories); physical direction-table training is retirement-qualified.
+  - 2-way set-associative Branch Target Buffer (128 sets, 256 entries); target training still occurs at execution resolution.
+  - 16-entry Return Address Stack (RAS) whose integrated core mode consumes ordered retired x1/x5 call/return hints; standalone speculative pointer recovery does not restore overwritten contents.
 - **Execution Paradigm**: Out-of-order execution with in-order retirement using an explicit Physical Register File (PRF).
-- **Register Renaming**: Speculative Register Alias Table (RAT) supporting intra-cycle dual-instruction RAW forwarding and 8-entry snapshot checkpoints for single-cycle branch misprediction recovery.
+- **Register Renaming**: Speculative Register Alias Table (RAT) supporting intra-cycle dual-instruction RAW forwarding. The eight-entry checkpoint component remains separately testable; the core instead uses committed-map recovery at retirement.
 - **Physical Register File**: 64 physical registers (32 architectural baseline + 32 speculative in-flight registers) with ten combinational read ports and six CDB bypass/write channels.
 - **Execution Windows**:
   - 32-entry circular Reorder Buffer (ROB) supporting dual-instruction in-order commit.
@@ -142,6 +142,7 @@ Talos implements an explicit physical register renaming scheme:
 - When an instruction commits in the Reorder Buffer:
   1. The cRAT mapping is permanently updated to `P_new`.
   2. The old physical register `P_old` is reclaimed and pushed back onto the Free List.
-- If a branch misprediction occurs:
-  - The sRAT restores its complete state in a single clock cycle from the checkpoint snapshot captured when the branch was renamed.
-  - Speculatively popped free registers are rolled back using the checkpoint allocation pointer.
+- If a branch misprediction retires or a precise redirect invalidates younger work:
+  - The integrated path restores the sRAT from the committed map, overlaying valid retiring destinations on the redirect edge. The live physical-register set derived from that map defines the ready and free masks.
+  - The committed conditional history includes both ordered retiring conditionals before restoring speculative GHR. PHT training consumes each retired branch's saved fetch PC/history; same-counter dual updates compose. The committed RAS preserves its contents across redirects. BTB training remains speculative at execution.
+  - This is an architectural recovery mechanism, not a measured single-cycle end-to-end latency or a full speculative checkpoint restore. See [conditional history](conditional-branch-history.md) and [return-stack occupancy](return-stack-occupancy.md).
