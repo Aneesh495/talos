@@ -352,6 +352,7 @@ package talos_pkg is
         value      : std_logic_vector(XLEN-1 downto 0);
         exception  : std_logic;
         exc_cause  : std_logic_vector(4 downto 0);
+        fp_flags   : std_logic_vector(4 downto 0);
     end record cdb_entry_t;
 
     type cdb_bus_t is array (0 to CDB_CHANNELS-1) of cdb_entry_t;
@@ -362,7 +363,8 @@ package talos_pkg is
         rob_idx    => (others => '0'),
         value      => (others => '0'),
         exception  => '0',
-        exc_cause  => (others => '0')
+        exc_cause  => (others => '0'),
+        fp_flags   => (others => '0')
     );
 
     -- -------------------------------------------------------------------------

@@ -52,6 +52,7 @@ entity talos_cdb_arbiter is
         fpu_tag        : in  std_logic_vector(PHYS_REG_BITS-1 downto 0);
         fpu_rob_idx    : in  std_logic_vector(ROB_INDEX_BITS-1 downto 0);
         fpu_res        : in  std_logic_vector(XLEN-1 downto 0);
+        fpu_flags      : in  std_logic_vector(4 downto 0) := (others => '0');
 
         -- Unified Broadcast Common Data Bus (6 Channels)
         cdb_out        : out cdb_bus_t
@@ -68,6 +69,7 @@ begin
     cdb_out(0).value     <= alu0_res;
     cdb_out(0).exception <= alu0_exc;
     cdb_out(0).exc_cause <= alu0_exc_cause;
+    cdb_out(0).fp_flags  <= (others => '0');
 
     -- Channel 1: Dedicated ALU1 Unit
     cdb_out(1).valid     <= alu1_val;
@@ -76,6 +78,7 @@ begin
     cdb_out(1).value     <= alu1_res;
     cdb_out(1).exception <= '0';
     cdb_out(1).exc_cause <= (others => '0');
+    cdb_out(1).fp_flags  <= (others => '0');
 
     -- Channel 2: Dedicated multiplier result.
     cdb_out(2).valid     <= mul_val;
@@ -84,6 +87,7 @@ begin
     cdb_out(2).value     <= mul_res;
     cdb_out(2).exception <= '0';
     cdb_out(2).exc_cause <= (others => '0');
+    cdb_out(2).fp_flags  <= (others => '0');
 
     -- Channel 5: Dedicated divider result; never discard concurrent completion.
     cdb_out(5).valid     <= div_val;
@@ -92,6 +96,7 @@ begin
     cdb_out(5).value     <= div_res;
     cdb_out(5).exception <= '0';
     cdb_out(5).exc_cause <= (others => '0');
+    cdb_out(5).fp_flags  <= (others => '0');
 
     -- Channel 3: Dedicated Memory Subsystem (Load Data)
     cdb_out(3).valid     <= mem_val;
@@ -100,6 +105,7 @@ begin
     cdb_out(3).value     <= mem_res;
     cdb_out(3).exception <= mem_exc;
     cdb_out(3).exc_cause <= mem_exc_cause;
+    cdb_out(3).fp_flags  <= (others => '0');
 
     -- Channel 4: Dedicated Floating-Point Unit
     cdb_out(4).valid     <= fpu_val;
@@ -108,5 +114,6 @@ begin
     cdb_out(4).value     <= fpu_res;
     cdb_out(4).exception <= '0';
     cdb_out(4).exc_cause <= (others => '0');
+    cdb_out(4).fp_flags  <= fpu_flags when fpu_val = '1' else (others => '0');
 
 end architecture rtl;

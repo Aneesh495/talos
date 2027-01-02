@@ -24,6 +24,7 @@ entity talos_commit_top is
         alloc_rd_phys0      : in  std_logic_vector(PHYS_REG_BITS-1 downto 0);
         alloc_old_phys0     : in  std_logic_vector(PHYS_REG_BITS-1 downto 0);
         alloc_has_dest0     : in  std_logic;
+        alloc_is_fpu0       : in std_logic := '0';
         alloc_is_store0     : in  std_logic;
         alloc_is_branch0    : in  std_logic;
         alloc_is_jump0      : in  std_logic := '0';
@@ -37,6 +38,7 @@ entity talos_commit_top is
         alloc_rd_phys1      : in  std_logic_vector(PHYS_REG_BITS-1 downto 0);
         alloc_old_phys1     : in  std_logic_vector(PHYS_REG_BITS-1 downto 0);
         alloc_has_dest1     : in  std_logic;
+        alloc_is_fpu1       : in std_logic := '0';
         alloc_is_store1     : in  std_logic;
         alloc_is_branch1    : in  std_logic;
         alloc_is_jump1      : in  std_logic := '0';
@@ -67,6 +69,7 @@ entity talos_commit_top is
 
         -- In-Order Retirement Interface to Free List & cRAT
         commit_val0         : out std_logic;
+        commit_fp_flags0    : out std_logic_vector(4 downto 0) := (others => '0');
         commit_rd_arch0     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
         commit_rd_phys0     : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         commit_old_phys0    : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -80,6 +83,7 @@ entity talos_commit_top is
         commit_ghr0         : out std_logic_vector(9 downto 0) := (others=>'0');
 
         commit_val1         : out std_logic;
+        commit_fp_flags1    : out std_logic_vector(4 downto 0) := (others => '0');
         commit_rd_arch1     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
         commit_rd_phys1     : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         commit_old_phys1    : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -152,6 +156,7 @@ begin
             alloc_rd_phys0      => alloc_rd_phys0,
             alloc_old_phys0     => alloc_old_phys0,
             alloc_has_dest0     => alloc_has_dest0,
+            alloc_is_fpu0       => alloc_is_fpu0,
             alloc_is_store0     => alloc_is_store0,
             alloc_is_branch0    => alloc_is_branch0,
             alloc_is_jump0      => alloc_is_jump0,
@@ -164,6 +169,7 @@ begin
             alloc_rd_phys1      => alloc_rd_phys1,
             alloc_old_phys1     => alloc_old_phys1,
             alloc_has_dest1     => alloc_has_dest1,
+            alloc_is_fpu1       => alloc_is_fpu1,
             alloc_is_store1     => alloc_is_store1,
             alloc_is_branch1    => alloc_is_branch1,
             alloc_is_jump1      => alloc_is_jump1,
@@ -187,6 +193,7 @@ begin
             branch_target_pc    => branch_target_pc,
             branch_predict_target => branch_predict_target,
             commit_val0         => commit_val0,
+            commit_fp_flags0    => commit_fp_flags0,
             commit_rd_arch0     => commit_rd_arch0,
             commit_rd_phys0     => commit_rd_phys0,
             commit_old_phys0    => commit_old_phys0,
@@ -199,6 +206,7 @@ begin
             commit_pc0          => commit_pc0,
             commit_ghr0         => commit_ghr0,
             commit_val1         => commit_val1,
+            commit_fp_flags1    => commit_fp_flags1,
             commit_rd_arch1     => commit_rd_arch1,
             commit_rd_phys1     => commit_rd_phys1,
             commit_old_phys1    => commit_old_phys1,

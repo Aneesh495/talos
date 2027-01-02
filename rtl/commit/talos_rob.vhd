@@ -29,6 +29,7 @@ entity talos_rob is
         alloc_rd_phys0      : in  std_logic_vector(PHYS_REG_BITS-1 downto 0);
         alloc_old_phys0     : in  std_logic_vector(PHYS_REG_BITS-1 downto 0);
         alloc_has_dest0     : in  std_logic;
+        alloc_is_fpu0       : in std_logic := '0';
         alloc_is_store0     : in  std_logic;
         alloc_is_branch0    : in  std_logic;
         alloc_is_jump0      : in  std_logic := '0';
@@ -42,6 +43,7 @@ entity talos_rob is
         alloc_rd_phys1      : in  std_logic_vector(PHYS_REG_BITS-1 downto 0);
         alloc_old_phys1     : in  std_logic_vector(PHYS_REG_BITS-1 downto 0);
         alloc_has_dest1     : in  std_logic;
+        alloc_is_fpu1       : in std_logic := '0';
         alloc_is_store1     : in  std_logic;
         alloc_is_branch1    : in  std_logic;
         alloc_is_jump1      : in  std_logic := '0';
@@ -70,6 +72,7 @@ entity talos_rob is
 
         -- In-Order Retirement Interface to Free List & cRAT (Head)
         commit_val0         : out std_logic;
+        commit_fp_flags0    : out std_logic_vector(4 downto 0) := (others => '0');
         commit_rd_arch0     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
         commit_rd_phys0     : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         commit_old_phys0    : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -83,6 +86,7 @@ entity talos_rob is
         commit_ghr0         : out std_logic_vector(9 downto 0) := (others=>'0');
 
         commit_val1         : out std_logic;
+        commit_fp_flags1    : out std_logic_vector(4 downto 0) := (others => '0');
         commit_rd_arch1     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
         commit_rd_phys1     : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         commit_old_phys1    : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -124,6 +128,8 @@ architecture rtl of talos_rob is
         rd_phys      : std_logic_vector(PHYS_REG_BITS-1 downto 0);
         old_rd_phys  : std_logic_vector(PHYS_REG_BITS-1 downto 0);
         has_dest     : std_logic;
+        is_fpu       : std_logic;
+        fp_flags     : std_logic_vector(4 downto 0);
         is_store     : std_logic;
         is_branch    : std_logic;
         is_control   : std_logic;
@@ -149,6 +155,8 @@ architecture rtl of talos_rob is
         rd_phys      => (others => '0'),
         old_rd_phys  => (others => '0'),
         has_dest     => '0',
+        is_fpu       => '0',
+        fp_flags     => (others => '0'),
         is_store     => '0',
         is_branch    => '0',
         is_control   => '0',
@@ -199,6 +207,7 @@ begin
             commit_idx0       <= (others => '0');
             commit_idx1       <= (others => '0');
             commit_val0       <= '0';
+                commit_fp_flags0 <= (others => '0');
                 commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_btb0 <= BTB_UPDATE_ZERO;
                 commit_taken0 <= '0';
@@ -211,6 +220,7 @@ begin
             commit_is_branch0 <= '0';
             commit_ckpt_id0   <= (others => '0');
             commit_val1       <= '0';
+                commit_fp_flags1 <= (others => '0');
                 commit_ras1 <= RAS_UPDATE_ZERO;
                 commit_btb1 <= BTB_UPDATE_ZERO;
                 commit_taken1 <= '0';
@@ -243,12 +253,14 @@ begin
                 tail_ptr    <= 0;
                 count_reg   <= 0;
                 commit_val0 <= '0';
+                commit_fp_flags0 <= (others => '0');
                 commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_btb0 <= BTB_UPDATE_ZERO;
                 commit_taken0 <= '0';
                 commit_pc0 <= (others=>'0');
                 commit_ghr0 <= (others=>'0');
                 commit_val1 <= '0';
+                commit_fp_flags1 <= (others => '0');
                 commit_ras1 <= RAS_UPDATE_ZERO;
                 commit_btb1 <= BTB_UPDATE_ZERO;
                 commit_taken1 <= '0';
@@ -262,12 +274,14 @@ begin
                 cur_tail    := tail_ptr;
                 cur_count   := count_reg;
                 commit_val0 <= '0';
+                commit_fp_flags0 <= (others => '0');
                 commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_btb0 <= BTB_UPDATE_ZERO;
                 commit_taken0 <= '0';
                 commit_pc0 <= (others=>'0');
                 commit_ghr0 <= (others=>'0');
                 commit_val1 <= '0';
+                commit_fp_flags1 <= (others => '0');
                 commit_ras1 <= RAS_UPDATE_ZERO;
                 commit_btb1 <= BTB_UPDATE_ZERO;
                 commit_taken1 <= '0';
@@ -280,8 +294,18 @@ begin
                 for c in 0 to CDB_CHANNELS-1 loop
                     if cdb_bus(c).valid = '1' then
                         cdb_idx := to_integer(unsigned(cdb_bus(c).rob_idx));
-                        if next_rob(cdb_idx).valid = '1' then
+                        -- FPU receipts must match the allocated execution
+                        -- class and the physical destination (p0 for a
+                        -- destinationless integer result). A flushed or
+                        -- reused non-FPU slot cannot consume FP status.
+                        if next_rob(cdb_idx).valid = '1' and
+                           ((c = 4 and next_rob(cdb_idx).is_fpu = '1' and
+                             cdb_bus(c).phys_tag = next_rob(cdb_idx).rd_phys) or
+                            (c /= 4 and next_rob(cdb_idx).is_fpu = '0')) then
                             next_rob(cdb_idx).complete  := '1';
+                            if c = 4 then
+                                next_rob(cdb_idx).fp_flags := cdb_bus(c).fp_flags;
+                            end if;
                             next_rob(cdb_idx).exception := cdb_bus(c).exception;
                             next_rob(cdb_idx).exc_cause := cdb_bus(c).exc_cause;
                             -- The dedicated memory CDB is channel 3. Its
@@ -331,6 +355,8 @@ begin
                         next_rob(cur_tail).old_rd_phys := (others=>'0');
                     end if;
                     next_rob(cur_tail).has_dest     := alloc_has_dest0;
+                    next_rob(cur_tail).is_fpu       := alloc_is_fpu0;
+                    next_rob(cur_tail).fp_flags     := (others => '0');
                     next_rob(cur_tail).is_store     := alloc_is_store0;
                     next_rob(cur_tail).is_branch    := alloc_is_branch0;
                     next_rob(cur_tail).is_control   := alloc_is_branch0 or alloc_is_jump0;
@@ -362,6 +388,8 @@ begin
                         next_rob(cur_tail).old_rd_phys := (others=>'0');
                     end if;
                     next_rob(cur_tail).has_dest     := alloc_has_dest1;
+                    next_rob(cur_tail).is_fpu       := alloc_is_fpu1;
+                    next_rob(cur_tail).fp_flags     := (others => '0');
                     next_rob(cur_tail).is_store     := alloc_is_store1;
                     next_rob(cur_tail).is_branch    := alloc_is_branch1;
                     next_rob(cur_tail).is_control   := alloc_is_branch1 or alloc_is_jump1;
@@ -400,6 +428,7 @@ begin
                         mispred_pc        <= next_rob(h0).target_pc;
                         mispred_ckpt_id   <= next_rob(h0).ckpt_id;
                         commit_val0       <= '1';
+                        commit_fp_flags0 <= next_rob(h0).fp_flags;
                         commit_idx0       <= std_logic_vector(to_unsigned(h0, INDEX_BITS));
                         commit_rd_arch0   <= next_rob(h0).rd_arch;
                         commit_rd_phys0   <= next_rob(h0).rd_phys;
@@ -422,6 +451,7 @@ begin
                         -- Successful architectural commit of Head 0
                         commit0_ok        := true;
                         commit_val0       <= '1';
+                        commit_fp_flags0 <= next_rob(h0).fp_flags;
                         commit_idx0       <= std_logic_vector(to_unsigned(h0, INDEX_BITS));
                         commit_rd_arch0   <= next_rob(h0).rd_arch;
                         commit_rd_phys0   <= next_rob(h0).rd_phys;
@@ -447,6 +477,7 @@ begin
                            not (next_rob(h0).is_store = '1' and next_rob(h1).is_store = '1') then
                             commit1_ok        := true;
                             commit_val1       <= '1';
+                        commit_fp_flags1 <= next_rob(h1).fp_flags;
                             commit_idx1       <= std_logic_vector(to_unsigned(h1, INDEX_BITS));
                             commit_rd_arch1   <= next_rob(h1).rd_arch;
                             commit_rd_phys1   <= next_rob(h1).rd_phys;
