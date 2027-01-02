@@ -33,6 +33,7 @@ entity talos_rob is
         alloc_is_branch0    : in  std_logic;
         alloc_ckpt_id0      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
         alloc_ras0          : in ras_update_t := RAS_UPDATE_ZERO;
+        alloc_ghr0          : in std_logic_vector(9 downto 0) := (others=>'0');
 
         alloc_val1          : in  std_logic;
         alloc_pc1           : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -44,6 +45,7 @@ entity talos_rob is
         alloc_is_branch1    : in  std_logic;
         alloc_ckpt_id1      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
         alloc_ras1          : in ras_update_t := RAS_UPDATE_ZERO;
+        alloc_ghr1          : in std_logic_vector(9 downto 0) := (others=>'0');
 
         rob_has_space1      : out std_logic;
         rob_has_space2      : out std_logic;
@@ -73,6 +75,8 @@ entity talos_rob is
         commit_ckpt_id0     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras0         : out ras_update_t := RAS_UPDATE_ZERO;
         commit_taken0       : out std_logic := '0';
+        commit_pc0          : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        commit_ghr0         : out std_logic_vector(9 downto 0) := (others=>'0');
 
         commit_val1         : out std_logic;
         commit_rd_arch1     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
@@ -83,6 +87,8 @@ entity talos_rob is
         commit_ckpt_id1     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras1         : out ras_update_t := RAS_UPDATE_ZERO;
         commit_taken1       : out std_logic := '0';
+        commit_pc1          : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        commit_ghr1         : out std_logic_vector(9 downto 0) := (others=>'0');
 
         -- Pipeline Trap / Exception Redirect
         trap_val            : out std_logic;
@@ -118,6 +124,7 @@ architecture rtl of talos_rob is
         actual_taken : std_logic;
         ckpt_id      : std_logic_vector(CKPT_ID_BITS-1 downto 0);
         ras_update   : ras_update_t;
+        pred_ghr     : std_logic_vector(9 downto 0);
         mispredicted : std_logic;
         target_pc    : std_logic_vector(ADDR_WIDTH-1 downto 0);
         exception    : std_logic;
@@ -139,6 +146,7 @@ architecture rtl of talos_rob is
         actual_taken => '0',
         ckpt_id      => (others => '0'),
         ras_update   => RAS_UPDATE_ZERO,
+        pred_ghr     => (others=>'0'),
         mispredicted => '0',
         target_pc    => (others => '0'),
         exception    => '0',
@@ -182,6 +190,8 @@ begin
             commit_val0       <= '0';
                 commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_taken0 <= '0';
+                commit_pc0 <= (others=>'0');
+                commit_ghr0 <= (others=>'0');
             commit_rd_arch0   <= (others => '0');
             commit_rd_phys0   <= (others => '0');
             commit_old_phys0  <= (others => '0');
@@ -191,6 +201,8 @@ begin
             commit_val1       <= '0';
                 commit_ras1 <= RAS_UPDATE_ZERO;
                 commit_taken1 <= '0';
+                commit_pc1 <= (others=>'0');
+                commit_ghr1 <= (others=>'0');
             commit_rd_arch1   <= (others => '0');
             commit_rd_phys1   <= (others => '0');
             commit_old_phys1  <= (others => '0');
@@ -220,9 +232,13 @@ begin
                 commit_val0 <= '0';
                 commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_taken0 <= '0';
+                commit_pc0 <= (others=>'0');
+                commit_ghr0 <= (others=>'0');
                 commit_val1 <= '0';
                 commit_ras1 <= RAS_UPDATE_ZERO;
                 commit_taken1 <= '0';
+                commit_pc1 <= (others=>'0');
+                commit_ghr1 <= (others=>'0');
                 trap_val    <= '0';
                 mispred_val <= '0';
             else
@@ -233,9 +249,13 @@ begin
                 commit_val0 <= '0';
                 commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_taken0 <= '0';
+                commit_pc0 <= (others=>'0');
+                commit_ghr0 <= (others=>'0');
                 commit_val1 <= '0';
                 commit_ras1 <= RAS_UPDATE_ZERO;
                 commit_taken1 <= '0';
+                commit_pc1 <= (others=>'0');
+                commit_ghr1 <= (others=>'0');
                 trap_val    <= '0';
                 mispred_val <= '0';
 
@@ -294,6 +314,7 @@ begin
                     next_rob(cur_tail).actual_taken := '0';
                     next_rob(cur_tail).ckpt_id      := alloc_ckpt_id0;
                     next_rob(cur_tail).ras_update   := alloc_ras0;
+                    next_rob(cur_tail).pred_ghr     := alloc_ghr0;
                     next_rob(cur_tail).mispredicted := '0';
                     next_rob(cur_tail).exception    := '0';
                     next_rob(cur_tail).exc_tval     := (others=>'0');
@@ -321,6 +342,7 @@ begin
                     next_rob(cur_tail).actual_taken := '0';
                     next_rob(cur_tail).ckpt_id      := alloc_ckpt_id1;
                     next_rob(cur_tail).ras_update   := alloc_ras1;
+                    next_rob(cur_tail).pred_ghr     := alloc_ghr1;
                     next_rob(cur_tail).mispredicted := '0';
                     next_rob(cur_tail).exception    := '0';
                     next_rob(cur_tail).exc_tval     := (others=>'0');
@@ -359,6 +381,8 @@ begin
                         commit_ckpt_id0   <= next_rob(h0).ckpt_id;
                         commit_ras0 <= next_rob(h0).ras_update;
                         commit_taken0 <= next_rob(h0).actual_taken;
+                        commit_pc0 <= next_rob(h0).pc;
+                        commit_ghr0 <= next_rob(h0).pred_ghr;
                         arch_next_pc <= next_rob(h0).target_pc;
                         next_rob(h0).valid := '0';
                         cur_head  := (cur_head + 1) mod DEPTH;
@@ -376,6 +400,8 @@ begin
                         commit_ckpt_id0   <= next_rob(h0).ckpt_id;
                         commit_ras0 <= next_rob(h0).ras_update;
                         commit_taken0 <= next_rob(h0).actual_taken;
+                        commit_pc0 <= next_rob(h0).pc;
+                        commit_ghr0 <= next_rob(h0).pred_ghr;
                         arch_next_pc <= next_rob(h0).target_pc;
                         next_rob(h0).valid := '0';
                         cur_head  := (cur_head + 1) mod DEPTH;
@@ -396,6 +422,8 @@ begin
                             commit_ckpt_id1   <= next_rob(h1).ckpt_id;
                         commit_ras1 <= next_rob(h1).ras_update;
                         commit_taken1 <= next_rob(h1).actual_taken;
+                        commit_pc1 <= next_rob(h1).pc;
+                        commit_ghr1 <= next_rob(h1).pred_ghr;
                             arch_next_pc <= next_rob(h1).target_pc;
                             next_rob(h1).valid := '0';
                             cur_head  := (cur_head + 1) mod DEPTH;

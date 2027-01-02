@@ -48,6 +48,9 @@ architecture sim of tb_talos_rob is
     signal alloc_branch0,alloc_branch1,branch_resolved,branch_actual_taken : std_logic := '0';
     signal resolved_index : std_logic_vector(4 downto 0) := (others=>'0');
     signal commit_branch0,commit_branch1,commit_taken0,commit_taken1 : std_logic;
+    signal alloc_ghr0,alloc_ghr1 : std_logic_vector(9 downto 0) := (others=>'0');
+    signal retire_ghr0,retire_ghr1 : std_logic_vector(9 downto 0);
+    signal retire_pc0,retire_pc1 : std_logic_vector(31 downto 0);
     signal alloc_ras0,alloc_ras1,commit_ras0,commit_ras1 : ras_update_t := RAS_UPDATE_ZERO;
     signal commit_val0    : std_logic;
     signal commit_val1    : std_logic;
@@ -79,6 +82,7 @@ begin
             alloc_is_branch0  => alloc_branch0,
             alloc_ckpt_id0    => (others => '0'),
             alloc_ras0        => alloc_ras0,
+            alloc_ghr0        => alloc_ghr0,
             alloc_val1        => alloc_val1,
             alloc_pc1         => alloc_pc1,
             alloc_rd_arch1    => alloc_rd_arch1,
@@ -89,6 +93,7 @@ begin
             alloc_is_branch1  => alloc_branch1,
             alloc_ckpt_id1    => (others => '0'),
             alloc_ras1        => alloc_ras1,
+            alloc_ghr1        => alloc_ghr1,
             rob_has_space1    => rob_has_space1,
             rob_has_space2    => rob_has_space2,
             alloc_idx0_out    => alloc_idx0,
@@ -106,6 +111,8 @@ begin
             commit_is_store0  => open,
             commit_is_branch0 => commit_branch0,
             commit_taken0     => commit_taken0,
+            commit_pc0        => retire_pc0,
+            commit_ghr0       => retire_ghr0,
             commit_ckpt_id0   => open,
             commit_ras0       => commit_ras0,
             commit_val1       => commit_val1,
@@ -115,6 +122,8 @@ begin
             commit_is_store1  => open,
             commit_is_branch1 => commit_branch1,
             commit_taken1     => commit_taken1,
+            commit_pc1        => retire_pc1,
+            commit_ghr1       => retire_ghr1,
             commit_ckpt_id1   => open,
             commit_ras1       => commit_ras1,
             trap_val          => open,
@@ -205,6 +214,7 @@ begin
         wait until rising_edge(clk); wait for 1 ns;
         target_idx0:=alloc_idx0; target_idx1:=alloc_idx1;
         alloc_branch0<='1'; alloc_branch1<='1'; alloc_val0<='1'; alloc_val1<='1';
+        alloc_ghr0<=std_logic_vector(to_unsigned(37,10)); alloc_ghr1<=std_logic_vector(to_unsigned(84,10));
         wait until rising_edge(clk); alloc_val0<='0'; alloc_val1<='0';
         branch_resolved<='1'; branch_actual_taken<='1'; resolved_index<=target_idx1;
         cdb_bus(0).valid<='1'; cdb_bus(0).rob_idx<=target_idx1;
@@ -216,6 +226,8 @@ begin
         assert commit_val0='1' and commit_val1='1' and commit_branch0='1' and commit_branch1='1'
             report "Completed conditional entries did not retire together" severity failure;
         assert commit_taken0='0' and commit_taken1='1' report "Out-of-order outcome capture corrupted retirement history" severity failure;
+        assert retire_pc0=x"80000000" and retire_pc1=x"80000004" and unsigned(retire_ghr0)=37 and unsigned(retire_ghr1)=84
+            report "ROB lost independent fetch-time predictor training keys" severity failure;
         wait until rising_edge(clk); wait for 1 ns;
         assert commit_val0='0' and commit_val1='0' and commit_taken0='0' and commit_taken1='0'
             report "Idle ROB replayed a branch outcome" severity failure;

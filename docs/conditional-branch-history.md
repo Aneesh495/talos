@@ -25,6 +25,26 @@ resolves the younger branch first and checks independent ordered taken
 bits. The physical ROM/BRAM IRQ regression preserves the retired taken
 BEQ across handler entry and MRET, then observes history one on a resumed
 not-taken BNE. The earlier cold and dual-fetch history controls remain.
-This is committed-history restoration, not committed PHT or BTB table
-training; wrong-path table training and speculative performance remain
-separate questions.
+This restores committed history. The following section adds committed PHT training, while BTB resolution remains speculative.
+
+
+## Retirement-qualified direction training
+
+The physical Gshare PHT now uses the PC and speculative history saved
+with the original accepted branch packet, carried through the ROB
+alongside its actual direction. Retirement, not execution, admits the
+update. Unretired younger branches cannot train the physical table.
+The standalone predictor mode retains its execution update interface.
+
+The two retirement lanes may index the same PHT bucket because PC XOR
+history is not injective. Apply the first saturating two-bit transition
+to the old counter and feed that intermediate result into the second
+when both indices match. For example, weak taken (10) followed by two
+not-taken outcomes becomes strongly not taken (00), not weakly not
+taken (01). A direct test makes distinct PC/history pairs alias, then
+probes the subsequent transitions. The physical IRQ path also checks
+both actual retirement training packets' original PC, history and
+actual direction, and the ROB checks distinct fetch-time keys even
+when younger resolution arrives first. Separate BTB target-table
+training is still execution-qualified; no universal performance
+improvement or speculative isolation claim is made.

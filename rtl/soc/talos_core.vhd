@@ -220,6 +220,8 @@ architecture rtl of talos_core is
     -- Commit Retirement Signals
     signal commit_ras0, commit_ras1 : ras_update_t;
     signal commit_taken0, commit_taken1 : std_logic;
+    signal commit_pc0, commit_pc1 : std_logic_vector(ADDR_WIDTH-1 downto 0);
+    signal commit_ghr0, commit_ghr1 : std_logic_vector(9 downto 0);
     signal commit_val0        : std_logic;
     signal commit_rd_arch0    : std_logic_vector(ARCH_REG_BITS-1 downto 0);
     signal commit_rd_phys0    : std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -370,6 +372,10 @@ begin
             retire_taken0        => commit_taken0,
             retire_branch1       => commit_val1 and commit_is_branch1,
             retire_taken1        => commit_taken1,
+            retire_pc0           => commit_pc0,
+            retire_pc1           => commit_pc1,
+            retire_ghr0          => commit_ghr0,
+            retire_ghr1          => commit_ghr1,
             resolve_conditional  => rs_alu_iss_pkt0.is_branch,
             decode_pop_count     => decode_pop_cnt,
             fetch_bundle_out     => fetch_bundle,
@@ -792,6 +798,7 @@ begin
             alloc_is_branch0     => rename_bundle(0).is_branch,
             alloc_ckpt_id0       => rename_bundle(0).ckpt_id,
             alloc_ras0           => rename_bundle(0).ras_update,
+            alloc_ghr0           => rename_bundle(0).pred_ghr,
             alloc_val1           => rob_alloc_val1,
             alloc_pc1            => rename_bundle(1).pc,
             alloc_rd_arch1       => rename_bundle(1).rd_arch,
@@ -802,6 +809,7 @@ begin
             alloc_is_branch1     => rename_bundle(1).is_branch,
             alloc_ckpt_id1       => rename_bundle(1).ckpt_id,
             alloc_ras1           => rename_bundle(1).ras_update,
+            alloc_ghr1           => rename_bundle(1).pred_ghr,
             rob_has_space1       => rob_has_space1,
             rob_has_space2       => rob_has_space2,
             rob_empty            => rob_empty,
@@ -826,6 +834,8 @@ begin
             commit_ckpt_id0      => commit_ckpt_id0,
             commit_ras0          => commit_ras0,
             commit_taken0        => commit_taken0,
+            commit_pc0           => commit_pc0,
+            commit_ghr0          => commit_ghr0,
             commit_val1          => commit_val1,
             commit_rd_arch1      => commit_rd_arch1,
             commit_rd_phys1      => commit_rd_phys1,
@@ -835,6 +845,8 @@ begin
             commit_ckpt_id1      => commit_ckpt_id1,
             commit_ras1          => commit_ras1,
             commit_taken1        => commit_taken1,
+            commit_pc1           => commit_pc1,
+            commit_ghr1          => commit_ghr1,
             csr_en               => csr_write_en,
             csr_addr             => rs_alu_iss_pkt0.imm(11 downto 0),
             csr_wdata            => csr_write_data,

@@ -28,6 +28,7 @@ entity talos_commit_top is
         alloc_is_branch0    : in  std_logic;
         alloc_ckpt_id0      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
         alloc_ras0          : in ras_update_t := RAS_UPDATE_ZERO;
+        alloc_ghr0          : in std_logic_vector(9 downto 0) := (others=>'0');
 
         alloc_val1          : in  std_logic;
         alloc_pc1           : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -39,6 +40,7 @@ entity talos_commit_top is
         alloc_is_branch1    : in  std_logic;
         alloc_ckpt_id1      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
         alloc_ras1          : in ras_update_t := RAS_UPDATE_ZERO;
+        alloc_ghr1          : in std_logic_vector(9 downto 0) := (others=>'0');
 
         rob_has_space1      : out std_logic;
         rob_has_space2      : out std_logic;
@@ -70,6 +72,8 @@ entity talos_commit_top is
         commit_ckpt_id0     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras0         : out ras_update_t := RAS_UPDATE_ZERO;
         commit_taken0       : out std_logic := '0';
+        commit_pc0          : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        commit_ghr0         : out std_logic_vector(9 downto 0) := (others=>'0');
 
         commit_val1         : out std_logic;
         commit_rd_arch1     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
@@ -80,6 +84,8 @@ entity talos_commit_top is
         commit_ckpt_id1     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras1         : out ras_update_t := RAS_UPDATE_ZERO;
         commit_taken1       : out std_logic := '0';
+        commit_pc1          : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        commit_ghr1         : out std_logic_vector(9 downto 0) := (others=>'0');
 
         -- CSR Instruction Port
         csr_en              : in  std_logic;
@@ -145,6 +151,7 @@ begin
             alloc_is_branch0    => alloc_is_branch0,
             alloc_ckpt_id0      => alloc_ckpt_id0,
             alloc_ras0          => alloc_ras0,
+            alloc_ghr0          => alloc_ghr0,
             alloc_val1          => alloc_val1,
             alloc_pc1           => alloc_pc1,
             alloc_rd_arch1      => alloc_rd_arch1,
@@ -155,6 +162,7 @@ begin
             alloc_is_branch1    => alloc_is_branch1,
             alloc_ckpt_id1      => alloc_ckpt_id1,
             alloc_ras1          => alloc_ras1,
+            alloc_ghr1          => alloc_ghr1,
             rob_has_space1      => rob_has_space1,
             rob_has_space2      => rob_has_space2,
             alloc_idx0_out      => alloc_idx0_out,
@@ -179,6 +187,8 @@ begin
             commit_ckpt_id0     => commit_ckpt_id0,
             commit_ras0         => commit_ras0,
             commit_taken0       => commit_taken0,
+            commit_pc0          => commit_pc0,
+            commit_ghr0         => commit_ghr0,
             commit_val1         => commit_val1,
             commit_rd_arch1     => commit_rd_arch1,
             commit_rd_phys1     => commit_rd_phys1,
@@ -188,6 +198,8 @@ begin
             commit_ckpt_id1     => commit_ckpt_id1,
             commit_ras1         => commit_ras1,
             commit_taken1       => commit_taken1,
+            commit_pc1          => commit_pc1,
+            commit_ghr1         => commit_ghr1,
             trap_val            => rob_trap_val,
             trap_pc             => rob_trap_pc,
             trap_cause          => rob_trap_cause,

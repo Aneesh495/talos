@@ -41,6 +41,8 @@ architecture sim of tb_talos_bpred is
     signal committed_advance, committed_pred, committed_redirect : std_logic := '0';
     signal committed_resolve, committed_mispred : std_logic := '0';
     signal retired_valid0, retired_taken0, retired_valid1, retired_taken1 : std_logic := '0';
+    signal train_pc0, train_pc1 : std_logic_vector(31 downto 0) := x"80000000";
+    signal train_ghr0, train_ghr1 : std_logic_vector(9 downto 0) := (others=>'0');
 
     -- BTB signals
     signal btb_fetch_pc   : std_logic_vector(31 downto 0) := (others => '0');
@@ -93,6 +95,8 @@ begin
             fetch_pred_taken=>committed_pred,history_reset=>committed_redirect,
             retire_valid0=>retired_valid0,retire_taken0=>retired_taken0,
             retire_valid1=>retired_valid1,retire_taken1=>retired_taken1,
+            retire_pc0=>train_pc0,retire_pc1=>train_pc1,
+            retire_ghr0=>train_ghr0,retire_ghr1=>train_ghr1,
             resolve_valid=>committed_resolve,resolve_pc=>x"80000000",
             resolve_ghr=>committed_resolve_context,resolve_taken=>committed_actual,resolve_mispred=>committed_mispred
         );
@@ -278,6 +282,21 @@ begin
         committed_actual<='0'; committed_resolve<='1';
         wait until rising_edge(clk); wait for 1 ns; committed_resolve<='0';
         assert committed_prediction='1' report "Unretired conditional poisoned physical PHT" severity failure;
+
+        -- Distinct PCs and saved GHRs alias to the same PHT bucket: 0 xor
+        -- 5 and 1 xor 4. Both not-taken updates must execute (10 -> 01 -> 00).
+        train_ghr0<=std_logic_vector(to_unsigned(5,10));
+        train_pc1<=x"80000004"; train_ghr1<=std_logic_vector(to_unsigned(4,10));
+        retired_valid0<='1'; retired_taken0<='0';
+        retired_valid1<='1'; retired_taken1<='0';
+        wait until rising_edge(clk); wait for 1 ns;
+        retired_valid1<='0'; retired_taken0<='1';
+        assert committed_prediction='0' report "Retired conditionals did not train counter" severity failure;
+        wait until rising_edge(clk); wait for 1 ns;
+        assert committed_prediction='0' report "One of the same-index dual decrements was lost" severity failure;
+        wait until rising_edge(clk); wait for 1 ns;
+        retired_valid0<='0';
+        assert committed_prediction='1' report "Retired counter failed to reach weak taken" severity failure;
 
         report "[PASS] tb_talos_bpred verification successful.";
         std.env.stop;
