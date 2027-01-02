@@ -105,6 +105,10 @@ begin
     begin
         wait until rising_edge(clk);
         if core_rst='1' then
+            -- Commit outputs and the already-drained ROB can be observed
+            -- on the same clock edge as isolated allocation. Account for
+            -- the accepted retirement before testing the fence boundary.
+            observe_commit(commit0,pc0); observe_commit(commit1,pc1);
             if (alloc0='1' and (renamed(0).pc=x"8000000C" or renamed(0).pc=x"80000020")) or
                (alloc1='1' and (renamed(1).pc=x"8000000C" or renamed(1).pc=x"80000020")) then
                 assert alloc0='1' and alloc1='0' and empty='1' and pending_store='0'
@@ -124,7 +128,6 @@ begin
                     report "Younger reload issued before fence 2 retired or store publication" severity failure;
                 second_younger:=true; report "Physical younger load 2 issued";
             end if;
-            observe_commit(commit0,pc0); observe_commit(commit1,pc1);
             if fence1_retired and fence2_retired then two_fences<=true; end if;
             if first_younger and second_younger then two_loads<=true; end if;
         end if;
