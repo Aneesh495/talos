@@ -14,7 +14,8 @@ use work.talos_pkg.all;
 entity talos_crat is
     generic (
         ARCH_REGS : integer := 32;
-        TAG_BITS  : integer := 6
+        TAG_BITS  : integer := 6;
+        ARCH_BITS : integer := ARCH_REG_BITS
     );
     port (
         clk             : in  std_logic;
@@ -22,12 +23,12 @@ entity talos_crat is
 
         -- Commit Update 0 (from ROB Retirement)
         commit_val0     : in  std_logic;
-        commit_rd_arch0 : in  std_logic_vector(ARCH_REG_BITS-1 downto 0);
+        commit_rd_arch0 : in  std_logic_vector(ARCH_BITS-1 downto 0);
         commit_rd_phys0 : in  std_logic_vector(TAG_BITS-1 downto 0);
 
         -- Commit Update 1 (from ROB Retirement)
         commit_val1     : in  std_logic;
-        commit_rd_arch1 : in  std_logic_vector(ARCH_REG_BITS-1 downto 0);
+        commit_rd_arch1 : in  std_logic_vector(ARCH_BITS-1 downto 0);
         commit_rd_phys1 : in  std_logic_vector(TAG_BITS-1 downto 0);
 
         -- Architectural Snapshot for Exception Recovery
@@ -48,9 +49,23 @@ architecture rtl of talos_crat is
         return r;
     end function init_crat;
 
+    function required_bits(entries : integer) return natural is
+        variable n : integer := entries-1;
+        variable bits : natural := 0;
+    begin
+        while n > 0 loop
+            n := n / 2;
+            bits := bits + 1;
+        end loop;
+        return bits;
+    end function;
     signal crat_table : crat_array_t := init_crat;
 
 begin
+
+    assert ARCH_REGS >= 1 and ARCH_BITS >= required_bits(ARCH_REGS) and
+        TAG_BITS >= required_bits(ARCH_REGS)
+        report "Committed alias table geometry cannot represent its mappings" severity failure;
 
     -- Flatten table for exception restoration
     process(crat_table)

@@ -66,6 +66,8 @@ architecture rtl of talos_rename_top is
     signal fl_current_mask  : std_logic_vector(PHYS_REG_COUNT-1 downto 0);
 
     -- RAT signals
+    signal rat_cdb_valid : std_logic_vector(CDB_CHANNELS-1 downto 0);
+    signal rat_cdb_tags : std_logic_vector(CDB_CHANNELS*PHYS_REG_BITS-1 downto 0);
     signal rs1_phys0        : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal rs1_ready0       : std_logic;
     signal rs2_phys0        : std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -171,7 +173,11 @@ begin
             current_mask     => fl_current_mask
         );
 
-    -- 2. Speculative RAT
+    -- 2. Speculative RAT: carry the entire tag width across the readiness boundary.
+    rat_completion_ports : for c in 0 to CDB_CHANNELS-1 generate
+        rat_cdb_valid(c) <= cdb_bus(c).valid;
+        rat_cdb_tags((c+1)*PHYS_REG_BITS-1 downto c*PHYS_REG_BITS) <= cdb_bus(c).phys_tag;
+    end generate;
     u_rat : entity work.talos_rat
         port map (
             clk                => clk,
@@ -198,7 +204,8 @@ begin
             rs2_phys1          => rs2_phys1,
             rs2_ready1         => rs2_ready1,
             old_rd_phys1       => old_rd_phys1,
-            cdb_bus            => cdb_bus,
+            cdb_valid          => rat_cdb_valid,
+            cdb_tags           => rat_cdb_tags,
             restore_valid      => rollback_valid,
             restore_rat_table  => restore_rat,
             restore_ready_mask => restore_ready,

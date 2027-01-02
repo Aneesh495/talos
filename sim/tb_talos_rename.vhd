@@ -42,6 +42,14 @@ architecture sim of tb_talos_rename is
     signal bank_req0, bank_req1, bank_ready, bank_restore, bank_free : std_logic := '0';
     signal bank_tag0, bank_tag1, bank_free_tag : std_logic_vector(6 downto 0) := (others => '0');
     signal bank_mask, bank_restore_mask : std_logic_vector(127 downto 0) := (others => '0');
+    signal wr_req0, wr_req1, wr_dest0, wr_dest1, wr_restore, wr_commit0, wr_commit1 : std_logic := '0';
+    signal wr_addr0, wr_addr1, wr_src0, wr_src1 : std_logic_vector(5 downto 0) := (others => '0');
+    signal wr_grant0, wr_grant1, wr_phys0, wr_phys1, wr_old0, wr_old1 : std_logic_vector(6 downto 0) := (others => '0');
+    signal wr_src_ready0, wr_src_ready1 : std_logic;
+    signal wr_cdb_valid : std_logic_vector(CDB_CHANNELS-1 downto 0) := (others => '0');
+    signal wr_cdb_tags : std_logic_vector(CDB_CHANNELS*7-1 downto 0) := (others => '0');
+    signal wr_saved_table, wr_committed : std_logic_vector(447 downto 0) := (others => '0');
+    signal wr_saved_ready : std_logic_vector(127 downto 0) := (others => '0');
     signal rat_ready_wide : std_logic_vector(127 downto 0);
     signal rat_table_wide : std_logic_vector(447 downto 0);
     signal small_req0, small_req1, small_ready, small_restore, small_free : std_logic := '0';
@@ -109,19 +117,26 @@ begin
             restore_valid => bank_restore, restore_mask => bank_restore_mask, current_mask => bank_mask
         );
     wide_rat : entity work.talos_rat
-        generic map (ARCH_REGS => 64, PHYS_REGS => 128, TAG_BITS => 7)
+        generic map (ARCH_REGS => 64, PHYS_REGS => 128, TAG_BITS => 7, ARCH_BITS => 6)
         port map (
             clk => clk, rst_n => rst_n,
-            ren_req0 => '0', rs1_arch0 => (others => '0'), rs2_arch0 => (others => '0'),
-            rd_arch0 => (others => '0'), alloc_tag0 => (others => '0'), has_dest0 => '0',
-            rs1_phys0 => open, rs1_ready0 => open, rs2_phys0 => open, rs2_ready0 => open,
-            old_rd_phys0 => open,
-            ren_req1 => '0', rs1_arch1 => (others => '0'), rs2_arch1 => (others => '0'),
-            rd_arch1 => (others => '0'), alloc_tag1 => (others => '0'), has_dest1 => '0',
-            rs1_phys1 => open, rs1_ready1 => open, rs2_phys1 => open, rs2_ready1 => open,
-            old_rd_phys1 => open, cdb_bus => (others => CDB_ENTRY_ZERO),
-            restore_valid => '0', restore_rat_table => (others => '0'), restore_ready_mask => (others => '0'),
+            ren_req0 => wr_req0, rs1_arch0 => wr_src0, rs2_arch0 => (others => '0'),
+            rd_arch0 => wr_addr0, alloc_tag0 => wr_grant0, has_dest0 => wr_dest0,
+            rs1_phys0 => wr_phys0, rs1_ready0 => wr_src_ready0, rs2_phys0 => open, rs2_ready0 => open,
+            old_rd_phys0 => wr_old0,
+            ren_req1 => wr_req1, rs1_arch1 => wr_src1, rs2_arch1 => (others => '0'),
+            rd_arch1 => wr_addr1, alloc_tag1 => wr_grant1, has_dest1 => wr_dest1,
+            rs1_phys1 => wr_phys1, rs1_ready1 => wr_src_ready1, rs2_phys1 => open, rs2_ready1 => open,
+            old_rd_phys1 => wr_old1, cdb_valid => wr_cdb_valid, cdb_tags => wr_cdb_tags,
+            restore_valid => wr_restore, restore_rat_table => wr_saved_table, restore_ready_mask => wr_saved_ready,
             current_rat_table => rat_table_wide, current_ready_mask => rat_ready_wide
+        );
+    wide_crat : entity work.talos_crat
+        generic map (ARCH_REGS => 64, TAG_BITS => 7, ARCH_BITS => 6)
+        port map (
+            clk => clk, rst_n => rst_n, commit_val0 => wr_commit0, commit_rd_arch0 => wr_addr0,
+            commit_rd_phys0 => wr_grant0, commit_val1 => wr_commit1, commit_rd_arch1 => wr_addr1,
+            commit_rd_phys1 => wr_grant1, crat_table_out => wr_committed
         );
     small_allocator : entity work.talos_free_list
         generic map (TOTAL_PREGS => 8, TAG_BITS => 3, INITIAL_ARCH_REGS => 4)
@@ -431,6 +446,60 @@ begin
         wait for 1 ns;
         verify(bank_mask(127) = '1' and bank_mask(126 downto 65) = (61 downto 0 => '0') and bank_mask(64) = '1' and bank_mask(63 downto 0) = x"0000000000000000" and small_mask = x"10",
             "Rollback restores configured masks but excludes physical zero");
+
+        -- Expanded RAT/cRAT geometry: retain upper architectural index bits
+        -- and full physical tags through same-cycle forwarding and completion.
+        wr_src0 <= "111111";
+        wr_src1 <= "100000";
+        wr_addr0 <= "111111";
+        wr_addr1 <= "111111";
+        wr_grant0 <= std_logic_vector(to_unsigned(64,7));
+        wr_grant1 <= std_logic_vector(to_unsigned(127,7));
+        wait for 1 ns;
+        verify(unsigned(wr_phys0) = 63 and wr_src_ready0 = '1' and
+            unsigned(wr_phys1) = 32 and wr_src_ready1 = '1',
+            "Upper architectural mappings reset ready without truncation");
+        wr_saved_table <= rat_table_wide;
+        wr_saved_ready <= rat_ready_wide;
+        wr_src1 <= "111111";
+        wr_req0 <= '1';
+        wr_req1 <= '1';
+        wr_dest0 <= '1';
+        wr_dest1 <= '1';
+        wait for 1 ns;
+        verify(unsigned(wr_old0) = 63 and unsigned(wr_old1) = 64 and
+            unsigned(wr_phys1) = 64 and wr_src_ready1 = '0',
+            "Wide intra-cycle RAW and WAW forwarding");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        wr_req0 <= '0';
+        wr_req1 <= '0';
+        wait for 1 ns;
+        verify(unsigned(wr_phys0) = 127 and wr_src_ready0 = '0' and rat_ready_wide(64) = '0',
+            "Wide RAT retains final same-register destination, initially unready");
+        wr_cdb_valid(0) <= '1';
+        wr_cdb_tags(6 downto 0) <= std_logic_vector(to_unsigned(63,7));
+        wait for 1 ns;
+        verify(wr_src_ready0 = '0', "Low-tag broadcast must not alias p127");
+        wr_cdb_tags(6 downto 0) <= std_logic_vector(to_unsigned(127,7));
+        wait for 1 ns;
+        verify(wr_src_ready0 = '1', "Same-edge completion of full-width tag");
+        wr_commit0 <= '1';
+        wr_commit1 <= '1';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        wr_cdb_valid <= (others => '0');
+        wr_commit0 <= '0';
+        wr_commit1 <= '0';
+        verify(rat_ready_wide(127) = '1' and unsigned(wr_committed(447 downto 441)) = 127,
+            "Full-width completion and younger committed mapping persist");
+        wr_restore <= '1';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(unsigned(wr_phys0) = 63 and wr_src_ready0 = '1' and
+            rat_ready_wide(127) = '0' and unsigned(wr_committed(447 downto 441)) = 127,
+            "Speculative rollback restores upper mapping without changing committed map");
+        wr_restore <= '0';
 
         report "Integrated rename admission failures: " & natural'image(errors);
         assert errors = 0 report "Free-list admission controls failed" severity failure;
