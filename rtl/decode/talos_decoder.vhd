@@ -192,6 +192,10 @@ begin
                 -- Control Transfer: Unconditional Jumps (JAL, JALR)
                 -- -------------------------------------------------------------
                 when OPC_JAL =>
+                    -- J-format bits in the register-field positions are immediate bits.
+                    -- They must not introduce artificial dependencies in rename/issue.
+                    pkt.rs1_arch := (others => '0');
+                    pkt.rs2_arch := (others => '0');
                     pkt.fu_type   := FU_BRANCH;
                     pkt.br_op     := BR_JAL;
                     pkt.is_jump   := '1';
