@@ -73,6 +73,7 @@ entity talos_rob is
         -- In-Order Retirement Interface to Free List & cRAT (Head)
         commit_val0         : out std_logic;
         commit_fp_flags0    : out std_logic_vector(4 downto 0) := (others => '0');
+        commit_fp0          : out std_logic := '0';
         commit_rd_arch0     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
         commit_rd_phys0     : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         commit_old_phys0    : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -87,6 +88,7 @@ entity talos_rob is
 
         commit_val1         : out std_logic;
         commit_fp_flags1    : out std_logic_vector(4 downto 0) := (others => '0');
+        commit_fp1          : out std_logic := '0';
         commit_rd_arch1     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
         commit_rd_phys1     : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         commit_old_phys1    : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -208,6 +210,7 @@ begin
             commit_idx1       <= (others => '0');
             commit_val0       <= '0';
                 commit_fp_flags0 <= (others => '0');
+                commit_fp0 <= '0';
                 commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_btb0 <= BTB_UPDATE_ZERO;
                 commit_taken0 <= '0';
@@ -221,6 +224,7 @@ begin
             commit_ckpt_id0   <= (others => '0');
             commit_val1       <= '0';
                 commit_fp_flags1 <= (others => '0');
+                commit_fp1 <= '0';
                 commit_ras1 <= RAS_UPDATE_ZERO;
                 commit_btb1 <= BTB_UPDATE_ZERO;
                 commit_taken1 <= '0';
@@ -254,6 +258,7 @@ begin
                 count_reg   <= 0;
                 commit_val0 <= '0';
                 commit_fp_flags0 <= (others => '0');
+                commit_fp0 <= '0';
                 commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_btb0 <= BTB_UPDATE_ZERO;
                 commit_taken0 <= '0';
@@ -261,6 +266,7 @@ begin
                 commit_ghr0 <= (others=>'0');
                 commit_val1 <= '0';
                 commit_fp_flags1 <= (others => '0');
+                commit_fp1 <= '0';
                 commit_ras1 <= RAS_UPDATE_ZERO;
                 commit_btb1 <= BTB_UPDATE_ZERO;
                 commit_taken1 <= '0';
@@ -275,6 +281,7 @@ begin
                 cur_count   := count_reg;
                 commit_val0 <= '0';
                 commit_fp_flags0 <= (others => '0');
+                commit_fp0 <= '0';
                 commit_ras0 <= RAS_UPDATE_ZERO;
                 commit_btb0 <= BTB_UPDATE_ZERO;
                 commit_taken0 <= '0';
@@ -282,6 +289,7 @@ begin
                 commit_ghr0 <= (others=>'0');
                 commit_val1 <= '0';
                 commit_fp_flags1 <= (others => '0');
+                commit_fp1 <= '0';
                 commit_ras1 <= RAS_UPDATE_ZERO;
                 commit_btb1 <= BTB_UPDATE_ZERO;
                 commit_taken1 <= '0';
@@ -429,6 +437,7 @@ begin
                         mispred_ckpt_id   <= next_rob(h0).ckpt_id;
                         commit_val0       <= '1';
                         commit_fp_flags0 <= next_rob(h0).fp_flags;
+                        commit_fp0 <= next_rob(h0).is_fpu;
                         commit_idx0       <= std_logic_vector(to_unsigned(h0, INDEX_BITS));
                         commit_rd_arch0   <= next_rob(h0).rd_arch;
                         commit_rd_phys0   <= next_rob(h0).rd_phys;
@@ -452,6 +461,7 @@ begin
                         commit0_ok        := true;
                         commit_val0       <= '1';
                         commit_fp_flags0 <= next_rob(h0).fp_flags;
+                        commit_fp0 <= next_rob(h0).is_fpu;
                         commit_idx0       <= std_logic_vector(to_unsigned(h0, INDEX_BITS));
                         commit_rd_arch0   <= next_rob(h0).rd_arch;
                         commit_rd_phys0   <= next_rob(h0).rd_phys;
@@ -478,6 +488,7 @@ begin
                             commit1_ok        := true;
                             commit_val1       <= '1';
                         commit_fp_flags1 <= next_rob(h1).fp_flags;
+                        commit_fp1 <= next_rob(h1).is_fpu;
                             commit_idx1       <= std_logic_vector(to_unsigned(h1, INDEX_BITS));
                             commit_rd_arch1   <= next_rob(h1).rd_arch;
                             commit_rd_phys1   <= next_rob(h1).rd_phys;

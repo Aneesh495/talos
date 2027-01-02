@@ -20,16 +20,19 @@ architecture sim of tb_talos_irq is
     signal interrupt_safe : std_logic := '1';
     signal alloc_idx, alloc_idx1 : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
     signal cdb : cdb_bus_t := (others=>CDB_ENTRY_ZERO);
+    signal fp0, fp1, flush : std_logic := '0';
+    signal csr_op : std_logic_vector(1 downto 0) := "01";
+    signal default_rdata : std_logic_vector(31 downto 0);
 begin
     clk <= not clk after 5 ns;
-    dut : entity work.talos_commit_top port map (
-        clk=>clk, rst_n=>rst_n, flush=>'0',
+    dut : entity work.talos_commit_top generic map(ENABLE_FP_STATE=>true) port map (
+        clk=>clk, rst_n=>rst_n, flush=>flush,
         alloc_val0=>alloc, alloc_pc0=>pc0,
         alloc_rd_arch0=>(others=>'0'), alloc_rd_phys0=>(others=>'0'), alloc_old_phys0=>(others=>'0'),
-        alloc_has_dest0=>'0', alloc_is_store0=>'0', alloc_is_branch0=>alloc_branch, alloc_ckpt_id0=>(others=>'0'),
+        alloc_has_dest0=>'0', alloc_is_fpu0=>fp0, alloc_is_store0=>'0', alloc_is_branch0=>alloc_branch, alloc_ckpt_id0=>(others=>'0'),
         alloc_val1=>alloc1, alloc_pc1=>pc1, alloc_rd_arch1=>(others=>'0'),
         alloc_rd_phys1=>(others=>'0'), alloc_old_phys1=>(others=>'0'),
-        alloc_has_dest1=>'0', alloc_is_store1=>'0', alloc_is_branch1=>'0', alloc_ckpt_id1=>(others=>'0'),
+        alloc_has_dest1=>'0', alloc_is_fpu1=>fp1, alloc_is_store1=>'0', alloc_is_branch1=>'0', alloc_ckpt_id1=>(others=>'0'),
         rob_has_space1=>open, rob_has_space2=>open, alloc_idx0_out=>alloc_idx, alloc_idx1_out=>alloc_idx1,
         rob_empty=>open, commit_idx0=>open, commit_idx1=>open, cdb_bus=>cdb,
         branch_resolved=>branch_done, branch_rob_idx=>branch_idx, branch_mispred=>'0',
@@ -37,10 +40,20 @@ begin
         commit_rd_phys0=>open, commit_old_phys0=>open, commit_is_store0=>open, commit_is_branch0=>open,
         commit_ckpt_id0=>open, commit_val1=>retire1, commit_rd_arch1=>open, commit_rd_phys1=>open,
         commit_old_phys1=>open, commit_is_store1=>open, commit_is_branch1=>open, commit_ckpt_id1=>open,
-        csr_en=>csr_en, csr_addr=>csr_addr, csr_wdata=>csr_wdata, csr_op=>"01", csr_rdata=>csr_rdata,
+        csr_en=>csr_en, csr_addr=>csr_addr, csr_wdata=>csr_wdata, csr_op=>csr_op, csr_rdata=>csr_rdata,
         mret_val=>mret, ext_int=>ext_irq, timer_int=>timer_irq, sw_int=>sw_irq, interrupt_safe=>interrupt_safe,
         trap_redirect_valid=>redirect, trap_redirect_pc=>redirect_pc,
         branch_mispred_valid=>open, branch_mispred_pc=>open, branch_mispred_ckpt=>open);
+    -- Independent default bank sees the same software inputs and artificial
+    -- retire pulses, but must expose neither writable FS nor floating flags.
+    legacy : entity work.talos_csr port map (
+        clk=>clk, rst_n=>rst_n, retire0=>retire0, retire1=>retire1,
+        retire_fp0=>'1', retire_fp1=>'1', retire_flags0=>"11111", retire_flags1=>"11111",
+        csr_en=>csr_en, csr_addr=>csr_addr, csr_wdata=>csr_wdata, csr_op=>csr_op, csr_rdata=>default_rdata,
+        trap_in_val=>'0', trap_in_pc=>(others=>'0'), trap_in_cau=>(others=>'0'),
+        trap_in_tval=>(others=>'0'), mret_val=>'0', mret_pc=>open,
+        ext_int=>'0', timer_int=>'0', sw_int=>'0', trap_vector=>open,
+        int_pending=>open, ext_pending=>open, timer_pending=>open, sw_pending=>open);
     process
         procedure tick is begin wait until rising_edge(clk); wait for 1 ns; end procedure;
         procedure write_csr(addr : std_logic_vector(11 downto 0); value : std_logic_vector(31 downto 0)) is
@@ -127,6 +140,47 @@ begin
         assert redirect='1' report "Pending interrupt lost when boundary became safe" severity failure;
         tick; timer_irq<='0'; wait for 1 ns;
         check_csr(CSR_MEPC,x"800000C0","Deferred interrupt retained next PC");
+        -- The experimental bank is isolated from the architectural default.
+        rst_n<='0'; tick; rst_n<='1'; tick;
+        write_csr(CSR_FCSR,x"000000ff"); check_csr(CSR_FCSR,x"00000000","FS Off ignored FP CSR write");
+        write_csr(CSR_MSTATUS,x"00003800"); check_csr(CSR_MSTATUS,x"00003800","Initial floating state");
+        assert default_rdata=x"00001800" report "Disabled bank accepted FS write" severity failure;
+        write_csr(CSR_FCSR,x"ffffffa5"); check_csr(CSR_FCSR,x"000000a5","FCSR masks to eight bits");
+        assert default_rdata=x"00000000" report "Disabled bank advertised FCSR" severity failure;
+        check_csr(CSR_FFLAGS,x"00000005","FFLAGS alias");
+        check_csr(CSR_FRM,x"00000005","FRM alias");
+        csr_op<="10"; write_csr(CSR_FFLAGS,x"00000012"); csr_op<="01"; wait for 1 ns;
+        check_csr(CSR_FCSR,x"000000b7","FFLAGS set preserves FRM");
+        csr_op<="11"; write_csr(CSR_FFLAGS,x"00000001"); csr_op<="01"; wait for 1 ns;
+        check_csr(CSR_FCSR,x"000000b6","FFLAGS clear preserves FRM");
+        write_csr(CSR_FRM,x"00000002"); check_csr(CSR_FCSR,x"00000056","FRM write retains flags");
+        write_csr(CSR_FFLAGS,x"00000000");
+        write_csr(CSR_MSTATUS,x"00003800");
+        -- Allocate two destinationless FPU results. The younger completes
+        -- first but contributes nothing until the older result retires.
+        fp0<='1'; fp1<='1'; target:=alloc_idx; target1:=alloc_idx1;
+        alloc<='1'; alloc1<='1'; tick; alloc<='0'; alloc1<='0';
+        cdb(4).valid<='1'; cdb(4).rob_idx<=target1; cdb(4).fp_flags<="10001";
+        tick;
+        assert retire0='0' and retire1='0' report "Younger FPU status retired early" severity failure;
+        check_csr(CSR_FFLAGS,x"00000000","Speculative flags invisible");
+        check_csr(CSR_MSTATUS,x"00003800","Speculative FPU did not dirty FS");
+        cdb(4).rob_idx<=target; cdb(4).fp_flags<="00110"; tick; cdb<=(others=>CDB_ENTRY_ZERO);
+        assert retire0='1' and retire1='1' report "FPU status fixture failed dual retirement" severity failure;
+        tick;
+        check_csr(CSR_FCSR,x"00000057","Both retired flags OR into FCSR");
+        check_csr(CSR_MSTATUS,x"80007800","Retirement dirties FS and derives SD");
+        write_csr(CSR_FFLAGS,x"00000000"); write_csr(CSR_MSTATUS,x"00003800");
+        target:=alloc_idx; target1:=alloc_idx1; alloc<='1';alloc1<='1';tick;alloc<='0';alloc1<='0';
+        cdb(4).valid<='1';cdb(4).rob_idx<=target1;cdb(4).fp_flags<="11111";tick;cdb<=(others=>CDB_ENTRY_ZERO);
+        flush<='1';tick;flush<='0';tick;
+        check_csr(CSR_FFLAGS,x"00000000","Recovery discarded unretired flags");
+        check_csr(CSR_MSTATUS,x"00003800","Recovery did not dirty FS");
+        target:=alloc_idx;alloc<='1';tick;alloc<='0';
+        cdb(4).valid<='1';cdb(4).rob_idx<=target;cdb(4).fp_flags<="00000";tick;cdb<=(others=>CDB_ENTRY_ZERO);tick;
+        check_csr(CSR_FFLAGS,x"00000000","Exact FPU result changed no flags");
+        check_csr(CSR_MSTATUS,x"80007800","Exact FPU retirement still dirties FS");
+        check_csr(CSR_MISA,x"40001100","Experimental status bank does not advertise F");
         report "[PASS] tb_talos_irq enabled interrupt priority, cause flag and architectural resume boundaries";
         stop;
     end process;

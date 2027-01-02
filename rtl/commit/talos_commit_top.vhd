@@ -12,6 +12,7 @@ library work;
 use work.talos_pkg.all;
 
 entity talos_commit_top is
+    generic (ENABLE_FP_STATE : boolean := false);
     port (
         clk                 : in  std_logic;
         rst_n               : in  std_logic;
@@ -70,6 +71,7 @@ entity talos_commit_top is
         -- In-Order Retirement Interface to Free List & cRAT
         commit_val0         : out std_logic;
         commit_fp_flags0    : out std_logic_vector(4 downto 0) := (others => '0');
+        commit_fp0          : out std_logic := '0';
         commit_rd_arch0     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
         commit_rd_phys0     : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         commit_old_phys0    : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -84,6 +86,7 @@ entity talos_commit_top is
 
         commit_val1         : out std_logic;
         commit_fp_flags1    : out std_logic_vector(4 downto 0) := (others => '0');
+        commit_fp1          : out std_logic := '0';
         commit_rd_arch1     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
         commit_rd_phys1     : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
         commit_old_phys1    : out std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -194,6 +197,7 @@ begin
             branch_predict_target => branch_predict_target,
             commit_val0         => commit_val0,
             commit_fp_flags0    => commit_fp_flags0,
+            commit_fp0          => commit_fp0,
             commit_rd_arch0     => commit_rd_arch0,
             commit_rd_phys0     => commit_rd_phys0,
             commit_old_phys0    => commit_old_phys0,
@@ -207,6 +211,7 @@ begin
             commit_ghr0         => commit_ghr0,
             commit_val1         => commit_val1,
             commit_fp_flags1    => commit_fp_flags1,
+            commit_fp1          => commit_fp1,
             commit_rd_arch1     => commit_rd_arch1,
             commit_rd_phys1     => commit_rd_phys1,
             commit_old_phys1    => commit_old_phys1,
@@ -252,11 +257,16 @@ begin
 
     -- 3. CSR Bank
     u_csr : entity work.talos_csr
+        generic map (ENABLE_FP_STATE => ENABLE_FP_STATE)
         port map (
             clk          => clk,
             rst_n        => rst_n,
             retire0      => commit_val0,
+            retire_fp0   => commit_fp0,
+            retire_flags0 => commit_fp_flags0,
             retire1      => commit_val1,
+            retire_fp1   => commit_fp1,
+            retire_flags1 => commit_fp_flags1,
             csr_en       => csr_en,
             csr_addr     => csr_addr,
             csr_wdata    => csr_wdata,

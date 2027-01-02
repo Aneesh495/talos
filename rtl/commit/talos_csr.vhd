@@ -13,11 +13,16 @@ use work.talos_pkg.all;
 use work.talos_rv32_pkg.all;
 
 entity talos_csr is
+    generic (ENABLE_FP_STATE : boolean := false);
     port (
         clk         : in  std_logic;
         rst_n       : in  std_logic;
         retire0     : in  std_logic := '0';
         retire1     : in  std_logic := '0';
+        retire_fp0  : in  std_logic := '0';
+        retire_fp1  : in  std_logic := '0';
+        retire_flags0 : in std_logic_vector(4 downto 0) := (others => '0');
+        retire_flags1 : in std_logic_vector(4 downto 0) := (others => '0');
 
         -- Instruction Access from Execution / Commit
         csr_en      : in  std_logic;
@@ -73,6 +78,11 @@ architecture rtl of talos_csr is
     signal minstret_write_pending : std_logic := '0';
 
     signal rdata_comb   : std_logic_vector(31 downto 0);
+    signal fflags_reg   : std_logic_vector(4 downto 0) := (others=>'0');
+    signal frm_reg      : std_logic_vector(2 downto 0) := (others=>'0');
+    signal flags0, flags1, fflags_visible : std_logic_vector(4 downto 0);
+    signal fp_retiring : std_logic;
+    signal mstatus_view : std_logic_vector(31 downto 0);
 
 begin
 
@@ -86,13 +96,50 @@ begin
     sw_pending <= mstatus_reg(3) and mie_reg(3) and sw_int;
     int_pending <= ext_pending or timer_pending or sw_pending;
 
+    -- Only successful retirement of an FP operation can accrue status.
+    -- The experimental bank remains disabled by default; no F instruction
+    -- or MISA capability is advertised by this generic.
+    flags0 <= retire_flags0 when ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" and
+                                retire0='1' and retire_fp0='1' else (others=>'0');
+    flags1 <= retire_flags1 when ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" and
+                                retire1='1' and retire_fp1='1' else (others=>'0');
+    fflags_visible <= fflags_reg or flags0 or flags1;
+    fp_retiring <= '1' when ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" and
+                      ((retire0='1' and retire_fp0='1') or (retire1='1' and retire_fp1='1')) else '0';
+    process(all)
+        variable v : std_logic_vector(31 downto 0);
+    begin
+        v := mstatus_reg;
+        if ENABLE_FP_STATE then
+            if fp_retiring='1' then v(14 downto 13):="11"; end if;
+            v(31) := bool_to_sl(v(14 downto 13)="11");
+        else
+            v(14 downto 13) := "00";
+            v(31) := '0';
+        end if;
+        mstatus_view <= v;
+    end process;
+
     -- Combinational CSR Read Multiplexer
-    process(csr_addr, mstatus_reg, mie_reg, mtvec_reg,
-            mscratch_reg, mepc_reg, mcause_reg, mtval_reg, mip_reg,
-            mcycle_reg, minstret_reg)
+    process(all)
     begin
         case csr_addr is
-            when CSR_MSTATUS   => rdata_comb <= mstatus_reg;
+            when CSR_MSTATUS   => rdata_comb <= mstatus_view;
+            when CSR_FFLAGS =>
+                rdata_comb <= (others=>'0');
+                if ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" then
+                    rdata_comb(4 downto 0) <= fflags_visible;
+                end if;
+            when CSR_FRM =>
+                rdata_comb <= (others=>'0');
+                if ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" then
+                    rdata_comb(2 downto 0) <= frm_reg;
+                end if;
+            when CSR_FCSR =>
+                rdata_comb <= (others=>'0');
+                if ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" then
+                    rdata_comb(7 downto 0) <= frm_reg & fflags_visible;
+                end if;
             when CSR_MISA      => rdata_comb <= MISA_VALUE;
             when CSR_MIE       => rdata_comb <= mie_reg;
             when CSR_MTVEC     => rdata_comb <= mtvec_reg;
@@ -140,8 +187,17 @@ begin
             mcycle_reg   <= (others => '0');
             minstret_reg <= (others => '0');
             minstret_write_pending <= '0';
+            fflags_reg <= (others=>'0');
+            frm_reg <= (others=>'0');
         elsif rising_edge(clk) then
             mcycle_reg <= mcycle_reg + 1;
+            -- Retiring instructions precede an isolated software CSR write.
+            -- Read data reflects their accrued flags; explicit CSR writes
+            -- override the addressed field, while unrelated bits stay sticky.
+            if ENABLE_FP_STATE then
+                fflags_reg <= fflags_visible;
+                if fp_retiring='1' then mstatus_reg(14 downto 13) <= "11"; end if;
+            end if;
             -- Only successful ROB retirement pulses contribute, including
             -- instructions with no architectural register destination.
             if minstret_write_pending = '1' and retire0 = '1' then
@@ -186,7 +242,26 @@ begin
                 end case;
 
                 case csr_addr is
-                    when CSR_MSTATUS  => mstatus_reg  <= new_val;
+                    when CSR_MSTATUS  =>
+                        new_val(31) := '0';
+                        if not ENABLE_FP_STATE then new_val(14 downto 13) := "00"; end if;
+                        mstatus_reg <= new_val;
+                    when CSR_FFLAGS =>
+                        if ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" and csr_op/="00" then
+                            fflags_reg <= new_val(4 downto 0);
+                            mstatus_reg(14 downto 13) <= "11";
+                        end if;
+                    when CSR_FRM =>
+                        if ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" and csr_op/="00" then
+                            frm_reg <= new_val(2 downto 0);
+                            mstatus_reg(14 downto 13) <= "11";
+                        end if;
+                    when CSR_FCSR =>
+                        if ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" and csr_op/="00" then
+                            frm_reg <= new_val(7 downto 5);
+                            fflags_reg <= new_val(4 downto 0);
+                            mstatus_reg(14 downto 13) <= "11";
+                        end if;
                     when CSR_MIE      => mie_reg      <= new_val;
                     when CSR_MTVEC    => mtvec_reg    <= new_val;
                     when CSR_MSCRATCH => mscratch_reg <= new_val;
