@@ -64,6 +64,8 @@ architecture sim of tb_talos_rob is
     signal commit_rd_arch1: std_logic_vector(ARCH_REG_BITS-1 downto 0);
     signal commit_old_phys1: std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal alloc_has_dest1 : std_logic := '1';
+    signal alloc_fp0, alloc_fp1 : std_logic := '0';
+    signal retired_flags0, retired_flags1 : std_logic_vector(4 downto 0);
 
 begin
 
@@ -80,6 +82,7 @@ begin
             alloc_rd_phys0    => alloc_rd_phys0,
             alloc_old_phys0   => alloc_old_phys0,
             alloc_has_dest0   => alloc_has_dest0,
+            alloc_is_fpu0     => alloc_fp0,
             alloc_is_store0   => '0',
             alloc_is_branch0  => alloc_branch0,
             alloc_is_jump0    => alloc_jump0,
@@ -92,6 +95,7 @@ begin
             alloc_rd_phys1    => alloc_rd_phys1,
             alloc_old_phys1   => alloc_old_phys1,
             alloc_has_dest1   => alloc_has_dest1,
+            alloc_is_fpu1     => alloc_fp1,
             alloc_is_store1   => '0',
             alloc_is_branch1  => alloc_branch1,
             alloc_is_jump1    => alloc_jump1,
@@ -110,6 +114,7 @@ begin
             branch_target_pc  => resolved_recovery,
             branch_predict_target=>resolved_predict,
             commit_val0       => commit_val0,
+            commit_fp_flags0  => retired_flags0,
             commit_rd_arch0   => commit_rd_arch0,
             commit_rd_phys0   => commit_rd_phys0,
             commit_old_phys0  => commit_old_phys0,
@@ -122,6 +127,7 @@ begin
             commit_ras0       => commit_ras0,
             commit_btb0=>retire_btb0,
             commit_val1       => commit_val1,
+            commit_fp_flags1  => retired_flags1,
             commit_rd_arch1   => commit_rd_arch1,
             commit_rd_phys1   => commit_rd_phys1,
             commit_old_phys1  => commit_old_phys1,
@@ -296,6 +302,56 @@ begin
         flush<='1';wait until rising_edge(clk);wait for 1 ns;flush<='0';
         assert retire_btb0=BTB_UPDATE_ZERO and retire_btb1=BTB_UPDATE_ZERO severity failure;
 
+        -- Tagged floating status is not visible until the specific instruction
+        -- retires; exercise reversed completion, flush and recycled slots.
+        flush <= '1'; wait until rising_edge(clk); wait for 1 ns; flush <= '0';
+        alloc_branch0 <= '0'; alloc_branch1 <= '0'; alloc_jump0 <= '0'; alloc_jump1 <= '0';
+        alloc_has_dest0 <= '1'; alloc_has_dest1 <= '1';
+        alloc_rd_phys0 <= std_logic_vector(to_unsigned(72,PHYS_REG_BITS));
+        alloc_rd_phys1 <= std_logic_vector(to_unsigned(73,PHYS_REG_BITS));
+        alloc_fp0 <= '1'; alloc_fp1 <= '1'; alloc_val0 <= '1'; alloc_val1 <= '1';
+        wait for 1 ns; target_idx0 := alloc_idx0; target_idx1 := alloc_idx1;
+        wait until rising_edge(clk); alloc_val0 <= '0'; alloc_val1 <= '0';
+        cdb_bus(4).valid <= '1'; cdb_bus(4).rob_idx <= target_idx1;
+        cdb_bus(4).phys_tag <= std_logic_vector(to_unsigned(73,PHYS_REG_BITS)); cdb_bus(4).fp_flags <= "10001";
+        wait until rising_edge(clk); wait for 1 ns;
+        assert commit_val0='0' and commit_val1='0' and retired_flags0="00000" and retired_flags1="00000"
+            report "Speculative younger FP completion leaked flags" severity failure;
+        -- An incorrect tag aimed at the older ROB index cannot retire it.
+        cdb_bus(4).rob_idx <= target_idx0; cdb_bus(4).phys_tag <= std_logic_vector(to_unsigned(74,PHYS_REG_BITS));
+        cdb_bus(4).fp_flags <= "11111";
+        wait until rising_edge(clk); wait for 1 ns;
+        assert commit_val0='0' and commit_val1='0' report "Wrong FP physical tag completed ROB entry" severity failure;
+        cdb_bus(4).phys_tag <= std_logic_vector(to_unsigned(72,PHYS_REG_BITS)); cdb_bus(4).fp_flags <= "00110";
+        wait until rising_edge(clk); cdb_bus <= (others=>CDB_ENTRY_ZERO); wait for 1 ns;
+        assert commit_val0='1' and commit_val1='1' and retired_flags0="00110" and retired_flags1="10001"
+            report "FP flags lost their ordered retirement identity" severity failure;
+        wait until rising_edge(clk); wait for 1 ns;
+        assert retired_flags0="00000" and retired_flags1="00000" report "Idle ROB repeated FP status" severity failure;
+
+        -- A younger completion is discarded on recovery. Reuse slot zero
+        -- as an integer op with the same destination tag; stale FP status
+        -- must not complete it or appear at retirement.
+        target_idx0 := alloc_idx0; target_idx1 := alloc_idx1;
+        alloc_val0 <= '1'; alloc_val1 <= '1';
+        wait until rising_edge(clk); alloc_val0 <= '0'; alloc_val1 <= '0';
+        cdb_bus(4).valid <= '1'; cdb_bus(4).rob_idx <= target_idx1;
+        cdb_bus(4).phys_tag <= std_logic_vector(to_unsigned(73,PHYS_REG_BITS)); cdb_bus(4).fp_flags <= "11111";
+        wait until rising_edge(clk); cdb_bus <= (others=>CDB_ENTRY_ZERO);
+        flush <= '1'; wait until rising_edge(clk); wait for 1 ns; flush <= '0';
+        assert retired_flags0="00000" and retired_flags1="00000" report "Flush exposed wrong-path FP flags" severity failure;
+        alloc_fp0 <= '0'; alloc_fp1 <= '0';
+        alloc_val0 <= '1'; wait for 1 ns; target_idx0 := alloc_idx0;
+        wait until rising_edge(clk); alloc_val0 <= '0';
+        cdb_bus(4).valid <= '1'; cdb_bus(4).rob_idx <= target_idx0;
+        cdb_bus(4).phys_tag <= std_logic_vector(to_unsigned(72,PHYS_REG_BITS)); cdb_bus(4).fp_flags <= "11111";
+        wait until rising_edge(clk); wait for 1 ns;
+        assert commit_val0='0' and retired_flags0="00000" report "Reused integer entry accepted FP completion" severity failure;
+        cdb_bus <= (others=>CDB_ENTRY_ZERO);
+        cdb_bus(0).valid <= '1'; cdb_bus(0).rob_idx <= target_idx0;
+        cdb_bus(0).phys_tag <= std_logic_vector(to_unsigned(72,PHYS_REG_BITS));
+        wait until rising_edge(clk); cdb_bus <= (others=>CDB_ENTRY_ZERO); wait for 1 ns;
+        assert commit_val0='1' and retired_flags0="00000" report "Integer commit inherited recycled FP flags" severity failure;
         report "[PASS] tb_talos_rob verification successful.";
         std.env.stop;
     end process;

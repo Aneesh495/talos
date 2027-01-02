@@ -92,7 +92,8 @@ begin
             div_rob_idx => std_logic_vector(to_unsigned(4, ROB_INDEX_BITS)), div_res => x"00000002",
             mem_val => '0', mem_tag => (others => '0'), mem_rob_idx => (others => '0'), mem_res => (others => '0'),
             mem_exc => '0', mem_exc_cause => (others => '0'),
-            fpu_val => '0', fpu_tag => (others => '0'), fpu_rob_idx => (others => '0'), fpu_res => (others => '0'),
+            fpu_val => simultaneous, fpu_tag => std_logic_vector(to_unsigned(75, PHYS_REG_BITS)),
+            fpu_rob_idx => std_logic_vector(to_unsigned(7, ROB_INDEX_BITS)), fpu_res => x"3f800000", fpu_flags => "10101",
             cdb_out => probe_bus
         );
 
@@ -173,6 +174,12 @@ begin
             end if;
         end loop;
         assert saw_mul and saw_div report "Simultaneous multiply/divide completions lost a result" severity failure;
+        assert probe_bus(4).valid='1' and unsigned(probe_bus(4).phys_tag)=75 and
+               unsigned(probe_bus(4).rob_idx)=7 and probe_bus(4).value=x"3f800000" and probe_bus(4).fp_flags="10101"
+            report "FPU flags did not travel with result identity" severity failure;
+        for c in probe_bus'range loop
+            if c/=4 then assert probe_bus(c).fp_flags="00000" report "FP flags leaked onto another CDB channel" severity failure; end if;
+        end loop;
         report "[PASS] tb_talos_muldiv verification successful.";
         std.env.stop;
     end process;

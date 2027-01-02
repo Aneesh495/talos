@@ -171,6 +171,7 @@ architecture rtl of talos_core is
 
     signal fpu_resp_val       : std_logic;
     signal fpu_resp_data      : std_logic_vector(XLEN-1 downto 0);
+    signal fpu_resp_flags     : std_logic_vector(4 downto 0);
     signal fpu_rob_idx_out    : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
     signal fpu_rd_phys_out    : std_logic_vector(PHYS_REG_BITS-1 downto 0);
 
@@ -673,7 +674,7 @@ begin
             rd_phys_in  => rs_fpu_iss_pkt.rd_phys,
             resp_val    => fpu_resp_val,
             resp_data   => fpu_resp_data,
-            resp_flags  => open,
+            resp_flags  => fpu_resp_flags,
             rob_idx_out => fpu_rob_idx_out,
             rd_phys_out => fpu_rd_phys_out
         );
@@ -709,6 +710,7 @@ begin
             fpu_tag        => fpu_rd_phys_out,
             fpu_rob_idx    => fpu_rob_idx_out,
             fpu_res        => fpu_resp_data,
+            fpu_flags      => fpu_resp_flags,
             cdb_out        => cdb_bus
         );
 
@@ -813,6 +815,7 @@ begin
             alloc_rd_phys0       => rename_bundle(0).rd_phys,
             alloc_old_phys0      => rename_bundle(0).old_rd_phys,
             alloc_has_dest0      => rename_bundle(0).has_dest,
+            alloc_is_fpu0        => bool_to_sl(rename_bundle(0).fu_type = FU_FPU),
             alloc_is_store0      => rename_bundle(0).is_store,
             alloc_is_branch0     => rename_bundle(0).is_branch,
             alloc_is_jump0       => rename_bundle(0).is_jump,
@@ -825,6 +828,7 @@ begin
             alloc_rd_phys1       => rename_bundle(1).rd_phys,
             alloc_old_phys1      => rename_bundle(1).old_rd_phys,
             alloc_has_dest1      => rename_bundle(1).has_dest,
+            alloc_is_fpu1        => bool_to_sl(rename_bundle(1).fu_type = FU_FPU),
             alloc_is_store1      => rename_bundle(1).is_store,
             alloc_is_branch1     => rename_bundle(1).is_branch,
             alloc_is_jump1       => rename_bundle(1).is_jump,
