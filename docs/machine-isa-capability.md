@@ -279,8 +279,9 @@ tag/flush interface. Synthesis timing and area are not established.
 The native literal suite checks 82 pairs across five rounding modes
 against independent exact rational comparisons between adjacent binary32
 encodings. `python3 tools/harness/test_fpu_division_oracle.py` independently recomputes every committed literal using exact Python fractions and checks each operand pair has all five modes. `make check` runs it automatically before native simulation; the physical boot program checks committed rounding and flags,
-with default ISA capability unchanged. Square root and fused operations
-remain outside the opt-in subset.
+with default ISA capability unchanged. Later sections specify the
+separately verified square-root and fused paths; full F conformance
+remains outside the verified contract.
 
 ## Standalone binary32 square root
 
