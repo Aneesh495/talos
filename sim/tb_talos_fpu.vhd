@@ -59,6 +59,34 @@ begin
         );
 
     process
+        variable conversion_failures : natural := 0;
+        variable conversion_cases : natural := 0;
+        procedure check_signed_cvt(
+            value : std_logic_vector(31 downto 0);
+            mode : std_logic_vector(2 downto 0);
+            expected : std_logic_vector(31 downto 0);
+            expected_flags : std_logic_vector(4 downto 0);
+            unused : std_logic_vector(31 downto 0) := x"00000000"
+        ) is
+        begin
+            req_val <= '1';
+            fpu_op <= FPU_CVT_W_S;
+            src1 <= value;
+            src2 <= unused;
+            rm <= mode;
+            wait until rising_edge(clk);
+            req_val <= '0';
+            wait for 1 ns;
+            conversion_cases := conversion_cases + 1;
+            if resp_val /= '1' or resp_data /= expected or resp_flags /= expected_flags then
+                conversion_failures := conversion_failures + 1;
+                report "FCVT.W.S " & to_hstring(value) & " rm=" & to_hstring(mode) &
+                    " expected=" & to_hstring(expected) & "/" & to_hstring(expected_flags) &
+                    " observed=" & to_hstring(resp_data) & "/" & to_hstring(resp_flags)
+                    severity note;
+            end if;
+            wait until rising_edge(clk);
+        end procedure;
     begin
         report "[TEST] Starting tb_talos_fpu verification...";
 
@@ -113,6 +141,52 @@ begin
         wait until resp_val = '1';
         assert resp_data = x"41200000" report "FCVT_S_W failed" severity failure;
         wait until rising_edge(clk);
+
+
+        -- Independent binary32 encodings, signed results and fflags.
+        check_signed_cvt(x"3F800000", RM_RNE, x"00000001", "00000");
+        check_signed_cvt(x"BF800000", RM_RNE, x"FFFFFFFF", "00000");
+        check_signed_cvt(x"00000000", RM_RUP, x"00000000", "00000");
+        check_signed_cvt(x"80000000", RM_RDN, x"00000000", "00000");
+        check_signed_cvt(x"C0300000", RM_RNE, x"FFFFFFFD", "00001");
+        check_signed_cvt(x"C0300000", RM_RTZ, x"FFFFFFFE", "00001");
+        check_signed_cvt(x"C0300000", RM_RDN, x"FFFFFFFD", "00001");
+        check_signed_cvt(x"C0300000", RM_RUP, x"FFFFFFFE", "00001");
+        check_signed_cvt(x"C0300000", RM_RMM, x"FFFFFFFD", "00001");
+        check_signed_cvt(x"40200000", RM_RNE, x"00000002", "00001");
+        check_signed_cvt(x"40600000", RM_RNE, x"00000004", "00001");
+        check_signed_cvt(x"40200000", RM_RMM, x"00000003", "00001");
+        check_signed_cvt(x"C0200000", RM_RNE, x"FFFFFFFE", "00001");
+        check_signed_cvt(x"C0200000", RM_RMM, x"FFFFFFFD", "00001");
+        check_signed_cvt(x"3EFFFFFF", RM_RNE, x"00000000", "00001");
+        check_signed_cvt(x"3F000000", RM_RNE, x"00000000", "00001");
+        check_signed_cvt(x"3F000001", RM_RNE, x"00000001", "00001");
+        check_signed_cvt(x"BF000000", RM_RMM, x"FFFFFFFF", "00001");
+        check_signed_cvt(x"3F000000", RM_RMM, x"00000001", "00001");
+        check_signed_cvt(x"00000001", RM_RUP, x"00000001", "00001");
+        check_signed_cvt(x"00000001", RM_RNE, x"00000000", "00001");
+        check_signed_cvt(x"80000001", RM_RDN, x"FFFFFFFF", "00001");
+        check_signed_cvt(x"80000001", RM_RUP, x"00000000", "00001");
+        check_signed_cvt(x"4EFFFFFF", RM_RNE, x"7FFFFF80", "00000");
+        check_signed_cvt(x"4F000000", RM_RTZ, x"7FFFFFFF", "10000");
+        check_signed_cvt(x"CF000000", RM_RNE, x"80000000", "00000");
+        check_signed_cvt(x"CF000001", RM_RUP, x"80000000", "10000");
+        check_signed_cvt(x"4F800000", RM_RNE, x"7FFFFFFF", "10000");
+        check_signed_cvt(x"7F7FFFFF", RM_RDN, x"7FFFFFFF", "10000");
+        check_signed_cvt(x"FF7FFFFF", RM_RUP, x"80000000", "10000");
+        check_signed_cvt(x"7F800000", RM_RNE, x"7FFFFFFF", "10000");
+        check_signed_cvt(x"FF800000", RM_RNE, x"80000000", "10000");
+        check_signed_cvt(x"7FC00000", RM_RNE, x"7FFFFFFF", "10000");
+        check_signed_cvt(x"FFC00000", RM_RNE, x"7FFFFFFF", "10000");
+        check_signed_cvt(x"7F800001", RM_RTZ, x"7FFFFFFF", "10000");
+        check_signed_cvt(x"3F800000", RM_RNE, x"00000001", "00000", x"7FC00000");
+        check_signed_cvt(x"3F400000", RM_RDN, x"00000000", "00001");
+        check_signed_cvt(x"3F400000", RM_RUP, x"00000001", "00001");
+        check_signed_cvt(x"BF400000", RM_RTZ, x"00000000", "00001");
+        assert conversion_failures = 0
+            report integer'image(conversion_failures) & " of " & integer'image(conversion_cases) &
+                " signed conversion checks failed" severity failure;
+        report "Signed conversion checks passed: " & integer'image(conversion_cases);
 
         report "[PASS] tb_talos_fpu verification successful.";
         std.env.stop;
