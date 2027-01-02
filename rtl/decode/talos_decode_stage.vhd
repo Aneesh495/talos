@@ -12,6 +12,7 @@ library work;
 use work.talos_pkg.all;
 
 entity talos_decode_stage is
+    generic (ENABLE_FP_SUBSET : boolean := false);
     port (
         clk              : in  std_logic;
         rst_n            : in  std_logic;
@@ -40,6 +41,7 @@ begin
 
     -- Instantiate parallel decoders for Way 0 and Way 1
     u_dec0 : entity work.talos_decoder
+        generic map (ENABLE_FP_SUBSET => ENABLE_FP_SUBSET)
         port map (
             instr_valid => fetch_bundle(0).valid and not fetch_empty,
             pc          => fetch_bundle(0).pc,
@@ -52,6 +54,7 @@ begin
         );
 
     u_dec1 : entity work.talos_decoder
+        generic map (ENABLE_FP_SUBSET => ENABLE_FP_SUBSET)
         port map (
             instr_valid => fetch_bundle(1).valid and not fetch_empty,
             pc          => fetch_bundle(1).pc,
@@ -70,10 +73,12 @@ begin
             pop_count_i <= 0;
         elsif raw_dec0.valid = '0' then
             pop_count_i <= 0;
-        elsif raw_dec0.is_branch = '1' or raw_dec0.is_jump = '1' or raw_dec0.is_csr = '1' or raw_dec0.is_fence = '1' or raw_dec0.instr_fault = '1' then
+        elsif raw_dec0.is_branch = '1' or raw_dec0.is_jump = '1' or raw_dec0.is_csr = '1' or raw_dec0.is_fence = '1' or raw_dec0.instr_fault = '1' or
+              raw_dec0.fu_type = FU_FPU or raw_dec0.illegal_op = '1' then
             -- Branch, Jump, CSR or FENCE serializes dispatch: only consume Way 0
             pop_count_i <= 1;
-        elsif raw_dec1.valid = '1' and (raw_dec1.is_csr = '1' or raw_dec1.is_fence = '1' or raw_dec1.instr_fault = '1') then
+        elsif raw_dec1.valid = '1' and (raw_dec1.is_csr = '1' or raw_dec1.is_fence = '1' or raw_dec1.instr_fault = '1' or
+              raw_dec1.fu_type = FU_FPU or raw_dec1.illegal_op = '1') then
             -- A CSR or FENCE must enter rename/dispatch alone even when fetched in Way 1.
             pop_count_i <= 1;
         elsif raw_dec1.valid = '1' and raw_dec0.fu_type = raw_dec1.fu_type and

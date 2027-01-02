@@ -7,11 +7,22 @@ use work.talos_pkg.all;
 entity tb_talos_decode_operands is end entity;
 architecture sim of tb_talos_decode_operands is
     signal instr : std_logic_vector(31 downto 0) := (others=>'0');
-    signal packet : decode_pkt_t;
+    signal packet, fp_packet : decode_pkt_t;
+    signal clk : std_logic := '0';
+    signal fetch_bundle : fetch_bundle_t := (others=>FETCH_PKT_ZERO);
+    signal decoded_bundle : decode_bundle_t;
+    signal pop_count : integer range 0 to FETCH_WIDTH;
 begin
     decoder : entity work.talos_decoder port map(
         instr_valid=>'1',pc=>x"80000000",instr=>instr,
         pred_taken=>'0',pred_target=>(others=>'0'),dec_pkt=>packet);
+    fp_decoder : entity work.talos_decoder generic map(ENABLE_FP_SUBSET=>true) port map(
+        instr_valid=>'1',pc=>x"80000000",instr=>instr,
+        pred_taken=>'0',pred_target=>(others=>'0'),dec_pkt=>fp_packet);
+    clk <= not clk after 5 ns;
+    stage : entity work.talos_decode_stage generic map(ENABLE_FP_SUBSET=>true) port map(
+        clk=>clk,rst_n=>'1',flush=>'0',stall=>'0',fetch_bundle=>fetch_bundle,
+        fetch_empty=>'0',decode_pop_count=>pop_count,decode_bundle=>decoded_bundle);
     process
         variable failures : natural := 0;
         procedure check(word : std_logic_vector(31 downto 0); a,b : natural; label_text : string) is
@@ -36,6 +47,22 @@ begin
                 failures:=failures+1;
                 report label_text & " reserved encoding accepted" severity warning;
             end if;
+        end procedure;
+        procedure check_fp(word : std_logic_vector(31 downto 0); op : fpu_op_t;
+                           a,b,rd : natural; dest : std_logic; rm : std_logic_vector(2 downto 0)) is
+        begin
+            instr<=word; wait for 2 ns;
+            assert packet.illegal_op='1' and fp_packet.illegal_op='0' and fp_packet.fu_type=FU_FPU and
+                   fp_packet.fpu_op=op and unsigned(fp_packet.rs1_arch)=a and
+                   unsigned(fp_packet.rs2_arch)=b and unsigned(fp_packet.rs3_arch)=0 and
+                   unsigned(fp_packet.rd_arch)=rd and fp_packet.has_dest=dest and fp_packet.fp_rm=rm
+                report "FP architectural operand roles or rounding mismatch" severity failure;
+        end procedure;
+        procedure check_fp_illegal(word : std_logic_vector(31 downto 0)) is
+        begin
+            instr<=word; wait for 2 ns;
+            assert fp_packet.illegal_op='1' and fp_packet.fu_type=FU_ALU0 and fp_packet.has_dest='0'
+                report "Unsupported FP encoding acquired architectural effects" severity failure;
         end procedure;
     begin
         check(x"01F30293",6,0,"ADDI x5,x6,31");
@@ -79,6 +106,34 @@ begin
         check_illegal(x"00000001","Unsupported compressed instruction");
         assert failures=0 report integer'image(failures) & " incorrect decoded integer controls" severity failure;
         report "[PASS] tb_talos_decode_operands 17 source-role and nineteen reserved or unsupported encoding cases";
+        check_fp(x"D0008053",FPU_CVT_S_W,1,0,32,'1',"000");
+        check_fp(x"D00100D3",FPU_CVT_S_W,2,0,33,'1',"000");
+        check_fp(x"00100153",FPU_ADD,32,33,34,'1',"000");
+        check_fp(x"08100153",FPU_SUB,32,33,34,'1',"000");
+        check_fp(x"101001D3",FPU_MUL,32,33,35,'1',"000");
+        check_fp(x"C0010353",FPU_CVT_W_S,34,0,6,'1',"000");
+        check_fp(x"C0010053",FPU_CVT_W_S,34,0,0,'0',"000");
+        check_fp(x"A0009453",FPU_FLT,33,32,8,'1',"000");
+        check_fp(x"D004F253",FPU_CVT_S_W,9,0,36,'1',"111");
+        check_fp_illegal(x"00105153");
+        check_fp_illegal(x"D0108053");
+        check_fp_illegal(x"18100153");
+        check_fp_illegal(x"0020A187");
+        check_fp_illegal(x"0030A027");
+        instr<=x"003021F3"; wait for 2 ns;
+        assert packet.illegal_op='1' and fp_packet.is_csr='1' and fp_packet.illegal_op='0' severity failure;
+        fetch_bundle(0).valid<='1'; fetch_bundle(0).instr<=x"00300093";
+        fetch_bundle(1).valid<='1'; fetch_bundle(1).instr<=x"00100153"; wait for 2 ns;
+        assert pop_count=1 report "FP candidate in lane 1 must wait" severity failure;
+        wait until rising_edge(clk); wait for 1 ns;
+        assert decoded_bundle(0).valid='1' and decoded_bundle(1).valid='0' severity failure;
+        fetch_bundle(0).instr<=x"00100153"; fetch_bundle(1).instr<=x"00300093"; wait for 2 ns;
+        assert pop_count=1 report "FP candidate serializes lane 0" severity failure;
+        wait until rising_edge(clk); wait for 1 ns;
+        assert decoded_bundle(0).fu_type=FU_FPU and decoded_bundle(1).valid='0' severity failure;
+        fetch_bundle(0).instr<=x"00300093"; fetch_bundle(1).instr<=x"18100153"; wait for 2 ns;
+        assert pop_count=1 report "Illegal instruction must not enter exceptionless lane 1" severity failure;
+        report "[PASS] experimental FP decoder register banks, rounding, illegal forms and lane arbitration";
         stop;
     end process;
 end architecture;

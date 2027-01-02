@@ -13,6 +13,7 @@ use work.talos_pkg.all;
 use work.talos_rv32_pkg.all;
 
 entity talos_decoder is
+    generic (ENABLE_FP_SUBSET : boolean := false);
     port (
         instr_valid : in  std_logic;
         pc          : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -301,7 +302,9 @@ begin
                     -- Unimplemented CSRs have no bank or architectural
                     -- destination. Validate before dependencies are allocated;
                     -- execution also retains its defensive CSR checks.
-                    if funct3 /= FUNCT3_PRIV and not csr_implemented(instr(31 downto 20)) then
+                    if funct3 /= FUNCT3_PRIV and not csr_implemented(instr(31 downto 20)) and
+                       not (ENABLE_FP_SUBSET and (instr(31 downto 20)=CSR_FFLAGS or
+                            instr(31 downto 20)=CSR_FRM or instr(31 downto 20)=CSR_FCSR)) then
                         pkt.illegal_op := '1';
                     end if;
 
@@ -325,11 +328,55 @@ begin
                     end if;
 
                 -- -------------------------------------------------------------
-                -- The FPU unit remains independently tested, but the core
-                -- has only integer architectural rename state and no fcsr.
-                -- Never allow an FP encoding to alias an integer register or
-                -- enter the memory path until architectural F is implemented.
-                when OPC_OP_FP | OPC_LOAD_FP | OPC_STORE_FP =>
+                -- Opt-in scalar FP subset. The architectural register-bank
+                -- index is distinct even for f0. Dynamic rm is preserved for
+                -- later resolution against committed frm; default RV32IM
+                -- decoding still rejects every FP instruction.
+                when OPC_OP_FP =>
+                    if not ENABLE_FP_SUBSET then
+                        pkt.illegal_op := '1';
+                    else
+                        pkt.fu_type := FU_FPU;
+                        pkt.rs1_arch := '1' & rs1;
+                        pkt.rs2_arch := '1' & rs2;
+                        pkt.rs3_arch := (others=>'0');
+                        pkt.rd_arch := '1' & rd;
+                        pkt.has_dest := '1';
+                        pkt.fp_rm := funct3;
+                        case funct7 is
+                            when "0000000" => pkt.fpu_op := FPU_ADD;
+                            when "0000100" => pkt.fpu_op := FPU_SUB;
+                            when "0001000" => pkt.fpu_op := FPU_MUL;
+                            when "1100000" =>
+                                pkt.fpu_op := FPU_CVT_W_S;
+                                pkt.rs2_arch := (others=>'0');
+                                pkt.rd_arch := '0' & rd;
+                                pkt.has_dest := bool_to_sl(rd/="00000");
+                                if rs2/="00000" then pkt.illegal_op := '1'; end if;
+                            when "1101000" =>
+                                pkt.fpu_op := FPU_CVT_S_W;
+                                pkt.rs1_arch := '0' & rs1;
+                                pkt.rs2_arch := (others=>'0');
+                                if rs2/="00000" then pkt.illegal_op := '1'; end if;
+                            when "1010000" =>
+                                pkt.rd_arch := '0' & rd;
+                                pkt.has_dest := bool_to_sl(rd/="00000");
+                                pkt.fp_rm := "000";
+                                case funct3 is
+                                    when "000" => pkt.fpu_op := FPU_FLE;
+                                    when "001" => pkt.fpu_op := FPU_FLT;
+                                    when "010" => pkt.fpu_op := FPU_FEQ;
+                                    when others => pkt.illegal_op := '1';
+                                end case;
+                            when others =>
+                                pkt.illegal_op := '1';
+                        end case;
+                        if funct7/="1010000" and funct3/="111" and unsigned(funct3)>4 then
+                            pkt.illegal_op := '1';
+                        end if;
+                    end if;
+
+                when OPC_LOAD_FP | OPC_STORE_FP =>
                     pkt.illegal_op := '1';
 
                 when others =>
