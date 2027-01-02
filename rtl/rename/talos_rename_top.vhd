@@ -279,6 +279,7 @@ begin
                     out_bundle_reg(0).is_load     <= decode_bundle(0).is_load;
                     out_bundle_reg(0).is_store    <= decode_bundle(0).is_store;
                     out_bundle_reg(0).is_csr      <= decode_bundle(0).is_csr;
+                    out_bundle_reg(0).is_fence    <= decode_bundle(0).is_fence;
                     out_bundle_reg(0).pred_taken  <= decode_bundle(0).pred_taken;
                     out_bundle_reg(0).pred_target <= decode_bundle(0).pred_target;
                     out_bundle_reg(0).pred_ghr <= decode_bundle(0).pred_ghr;
@@ -320,6 +321,7 @@ begin
                     out_bundle_reg(1).is_load     <= decode_bundle(1).is_load;
                     out_bundle_reg(1).is_store    <= decode_bundle(1).is_store;
                     out_bundle_reg(1).is_csr      <= decode_bundle(1).is_csr;
+                    out_bundle_reg(1).is_fence    <= decode_bundle(1).is_fence;
                     out_bundle_reg(1).pred_taken  <= decode_bundle(1).pred_taken;
                     out_bundle_reg(1).pred_target <= decode_bundle(1).pred_target;
                     out_bundle_reg(1).pred_ghr <= decode_bundle(1).pred_ghr;

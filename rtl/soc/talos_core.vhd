@@ -311,12 +311,13 @@ begin
         end if;
     end process;
 
-    -- Isolate CSR operations from speculative instructions. The decode stage
-    -- emits a CSR alone; dispatch drains all older ROB entries and blocks
-    -- younger dispatch until the CSR retires. Only its isolated issue can
-    -- update the bank. This is deliberately conservative serialization.
+    -- Share conservative isolation state for CSR and base FENCE, but
+    -- keep distinct execution metadata. A fence drains older retirement
+    -- and committed-store publication before isolated dispatch, blocks
+    -- younger work until retirement, and never accesses the CSR bank.
     csr_dispatch_ok <= '1' when csr_pending = '0' and
-        (rename_bundle(0).is_csr = '0' or (rob_empty = '1' and store_pending = '0')) else '0';
+        ((rename_bundle(0).is_csr = '0' and rename_bundle(0).is_fence = '0') or
+         (rob_empty = '1' and store_pending = '0')) else '0';
     process(clk, rst_n)
     begin
         if rst_n = '0' then
@@ -326,7 +327,7 @@ begin
                 csr_pending <= '0';
             elsif csr_pending = '1' and commit_val0 = '1' then
                 csr_pending <= '0';
-            elsif rob_alloc_val0 = '1' and rename_bundle(0).is_csr = '1' then
+            elsif rob_alloc_val0 = '1' and (rename_bundle(0).is_csr = '1' or rename_bundle(0).is_fence = '1') then
                 csr_pending <= '1';
             end if;
         end if;

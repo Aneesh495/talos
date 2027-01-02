@@ -39,6 +39,7 @@ UNIT_TESTS = [
     {"name": "tb_talos_instruction_alignment", "description": "Physical BRAM taken instruction-address traps and aligned controls", "vhd": "sim/tb_talos_instruction_alignment.vhd", "category": "unit"},
     {"name": "tb_talos_instruction_access_fault", "description": "Physical BRAM instruction fetch DECERR and resumed execution", "vhd": "sim/tb_talos_instruction_access_fault.vhd", "category": "unit"},
     {"name": "tb_talos_branch_history", "description": "Physical conditional branch history checkpoints and two-lane fetch", "vhd": "sim/tb_talos_branch_history.vhd", "category": "unit"},
+    {"name": "tb_talos_fence", "description": "Physical FENCE local load and store ordering", "vhd": "sim/tb_talos_fence.vhd", "category": "unit"},
     {"name": "tb_talos_memory", "description": "Physical BRAM store, dirty eviction and dependent reload", "vhd": "sim/tb_talos_memory.vhd", "category": "unit"},
     {"name": "tb_talos_xbar", "description": "SoC address ownership, ROM read burst and decode errors", "vhd": "sim/tb_talos_xbar.vhd", "category": "unit"},
     {"name": "tb_talos_bram", "description": "SoC BRAM burst ownership and synchronous readback", "vhd": "sim/tb_talos_bram.vhd", "category": "unit"},
@@ -163,7 +164,7 @@ def run_nvc_test(test, nvc, verbose=False):
     # Run simulation
     # The physical-memory fixture preloads seven independent data lines over
     # AXI, then has its own 2400-cycle retirement deadline inside simulation.
-    stop_time = "40us" if test["name"] in {"tb_talos_boot", "tb_talos_irq_boot", "tb_talos_irq_branch", "tb_talos_branch_squash", "tb_talos_irq_csr", "tb_talos_load_alignment", "tb_talos_instruction_alignment", "tb_talos_integer_illegal", "tb_talos_instruction_access_fault", "tb_talos_branch_history"} else ("30us" if test["name"] == "tb_talos_memory" else "10us")
+    stop_time = "40us" if test["name"] in {"tb_talos_boot", "tb_talos_irq_boot", "tb_talos_irq_branch", "tb_talos_branch_squash", "tb_talos_irq_csr", "tb_talos_load_alignment", "tb_talos_instruction_alignment", "tb_talos_integer_illegal", "tb_talos_instruction_access_fault", "tb_talos_branch_history"} else ("30us" if test["name"] in {"tb_talos_memory", "tb_talos_fence"} else "10us")
     cmd_r = [*nvc, "-r", f"--stop-time={stop_time}", test["name"]]
     res_r = subprocess.run(cmd_r, capture_output=True, text=True)
     elapsed_ms = (time.time() - start_time) * 1000
@@ -182,8 +183,8 @@ def run_nvc_test(test, nvc, verbose=False):
             summary = "\n".join(line for line in output.splitlines() if "Illegal-encoding retired" in line or pass_marker in line)
         elif test["name"] == "tb_talos_branch_squash":
             summary = "\n".join(line for line in output.splitlines() if "Physical squash" in line or pass_marker in line)
-        elif test["name"] == "tb_talos_memory":
-            summary = "\n".join(line for line in output.splitlines() if "Memory retired" in line or "Physical " in line or pass_marker in line)
+        elif test["name"] in {"tb_talos_memory", "tb_talos_fence"}:
+            summary = "\n".join(line for line in output.splitlines() if "Memory retired" in line or "Fence retired" in line or "Physical " in line or pass_marker in line)
         elif test["name"] in {"tb_talos_writeback", "tb_talos_bram", "tb_talos_xbar", "tb_talos_icache"}:
             summary = "\n".join(line for line in output.splitlines() if pass_marker in line)
         return {
