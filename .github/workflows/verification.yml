@@ -19,6 +19,7 @@ jobs:
           printf '%s  %s\n' 33d65eafb83d83352716895e44c116002f94d8a198a9486a3cee6df3e4fdfb89 "$package" | sha256sum -c
           sudo apt-get install -y "./$package"
       - run: make check emu
+      - run: python3 tools/harness/test_emu_capabilities.py
       - run: python3 tools/harness/runner.py --suite=all
       - name: Rebuild and verify detached committed source kit
         run: |
@@ -36,6 +37,7 @@ jobs:
             cd "$stage/unpacked/talos"
             test ! -d .git
             make check emu
+            python3 tools/harness/test_emu_capabilities.py
             python3 tools/harness/runner.py --suite=all
           )
       - uses: actions/upload-artifact@v4

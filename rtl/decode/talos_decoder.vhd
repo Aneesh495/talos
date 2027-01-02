@@ -1,6 +1,6 @@
 -- ==============================================================================
 -- Talos: Synthesizable Dual-Issue Out-of-Order RISC-V Processor Core
--- Decode: Full RV32IMF Instruction Decoder
+-- Decode: Architectural RV32IM Instruction Decoder
 -- Standard: VHDL-2008
 -- ==============================================================================
 
@@ -298,6 +298,12 @@ begin
                         when others =>
                             pkt.illegal_op := '1';
                     end case;
+                    -- Unimplemented CSRs have no bank or architectural
+                    -- destination. Validate before dependencies are allocated;
+                    -- execution also retains its defensive CSR checks.
+                    if funct3 /= FUNCT3_PRIV and not csr_implemented(instr(31 downto 20)) then
+                        pkt.illegal_op := '1';
+                    end if;
 
                 -- -------------------------------------------------------------
                 -- Memory Fences (OPC_MISC_MEM)
@@ -319,46 +325,12 @@ begin
                     end if;
 
                 -- -------------------------------------------------------------
-                -- Floating-Point Operations (OPC_OP_FP, OPC_LOAD_FP, OPC_STORE_FP)
-                -- -------------------------------------------------------------
-                when OPC_OP_FP =>
-                    pkt.fu_type  := FU_FPU;
-                    pkt.is_fpu   := '1';
-                    pkt.has_dest := '1';
-                    case funct7(6 downto 2) is
-                        when "00000" => pkt.fpu_op := FPU_ADD;
-                        when "00001" => pkt.fpu_op := FPU_SUB;
-                        when "00010" => pkt.fpu_op := FPU_MUL;
-                        when "00011" => pkt.fpu_op := FPU_DIV;
-                        when "01011" => pkt.fpu_op := FPU_SQRT;
-                        when "11000" => pkt.fpu_op := FPU_CVT_W_S;
-                        when "11010" => pkt.fpu_op := FPU_CVT_S_W;
-                        when "10100" =>
-                            case funct3 is
-                                when "010" => pkt.fpu_op := FPU_FEQ;
-                                when "001" => pkt.fpu_op := FPU_FLT;
-                                when "000" => pkt.fpu_op := FPU_FLE;
-                                when others => pkt.illegal_op := '1';
-                            end case;
-                        when others => pkt.illegal_op := '1';
-                    end case;
-
-                when OPC_LOAD_FP =>
-                    pkt.fu_type  := FU_MEM;
-                    pkt.is_load  := '1';
-                    pkt.is_fpu   := '1';
-                    pkt.mem_op   := MEM_LW;
-                    pkt.use_imm  := '1';
-                    pkt.imm      := imm_i;
-                    pkt.has_dest := '1';
-
-                when OPC_STORE_FP =>
-                    pkt.fu_type  := FU_MEM;
-                    pkt.is_store := '1';
-                    pkt.is_fpu   := '1';
-                    pkt.mem_op   := MEM_SW;
-                    pkt.use_imm  := '1';
-                    pkt.imm      := imm_s;
+                -- The FPU unit remains independently tested, but the core
+                -- has only integer architectural rename state and no fcsr.
+                -- Never allow an FP encoding to alias an integer register or
+                -- enter the memory path until architectural F is implemented.
+                when OPC_OP_FP | OPC_LOAD_FP | OPC_STORE_FP =>
+                    pkt.illegal_op := '1';
 
                 when others =>
                     pkt.illegal_op := '1';

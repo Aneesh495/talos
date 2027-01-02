@@ -47,7 +47,11 @@ architecture sim of tb_talos_integer_illegal is
        22=>x"06008313",
        23=>x"000303E7",
        24=>x"00928613",
-       25=>x"0000006F",
+       25=>x"002082D3", -- FADD.S f5,f1,f2 must not alias x5
+       26=>x"0000A287", -- FLW f5,0(x1)
+       27=>x"0050A227", -- FSW f5,4(x1)
+       28=>x"00A28613", -- x12 = x5 + 10, proves x5 preserved
+       29=>x"0000006F",
        32=>x"342028F3",
        33=>x"34102973",
        34=>x"343029F3",
@@ -55,7 +59,7 @@ architecture sim of tb_talos_integer_illegal is
        36=>x"341A1073",
        37=>x"30200073",
        others=>x"00000013");
-    constant expected_regs : regnums_t := (1,13,5,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,9,10,11,6,7,12);
+    constant expected_regs : regnums_t := (1,13,5,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,9,10,11,6,7,12,17,18,19,20,17,18,19,20,17,18,19,20,12);
     constant expected : words_t := (
        x"80000000",
        x"80000080",
@@ -105,7 +109,11 @@ architecture sim of tb_talos_integer_illegal is
        x"0000002A",
        x"80000060",
        x"80000060",
-       x"00000033");
+       x"00000033",
+       x"00000002",x"80000064",x"00000000",x"80000068",
+       x"00000002",x"80000068",x"00000000",x"8000006C",
+       x"00000002",x"8000006C",x"00000000",x"80000070",
+       x"00000034");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -138,12 +146,12 @@ begin
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
         for i in 0 to 3200 loop exit when done; tick; end loop;
         assert done report "Physical core did not retire illegal-encoding handlers and resumed control flow" severity failure;
-        assert retired_traps=8 report "Expected exactly eight architectural illegal-instruction traps" severity failure;
-        assert illegal_faults>=8 report "Missing illegal-encoding exception receipts" severity failure;
+        assert retired_traps=11 report "Expected exactly eleven architectural illegal-instruction traps" severity failure;
+        assert illegal_faults>=11 report "Missing illegal-encoding exception receipts" severity failure;
         report "Physical illegal receipts=" & integer'image(illegal_faults) &
             " retired traps=" & integer'image(retired_traps);
         for i in 0 to 10 loop tick; end loop;
-        report "[PASS] tb_talos_integer_illegal eight precise reserved integer encodings, preserved destination and legal controls";
+        report "[PASS] tb_talos_integer_illegal eleven precise reserved/unsupported encodings, preserved destination and legal controls";
         stop;
     end process;
     process
@@ -152,6 +160,7 @@ begin
         alias trap_redirect is << signal .tb_talos_integer_illegal.cpu.trap_redir_val : std_logic >>;
         alias trap_target is << signal .tb_talos_integer_illegal.cpu.trap_redir_pc : std_logic_vector(31 downto 0) >>;
         alias memory_issue is << signal .tb_talos_integer_illegal.cpu.rs_mem_iss_val : std_logic >>;
+        alias fpu_issue is << signal .tb_talos_integer_illegal.cpu.rs_fpu_iss_val : std_logic >>;
         alias resolved is << signal .tb_talos_integer_illegal.cpu.br_resolved : std_logic >>;
         alias branch_packet is << signal .tb_talos_integer_illegal.cpu.rs_alu_iss_pkt0 : rename_pkt_t >>;
     begin
@@ -159,6 +168,7 @@ begin
         if core_rst='1' then
             assert not (recovered='1' and target(1 downto 0)/="00")
                 report "Misaligned instruction target escaped into branch recovery" severity failure;
+            assert fpu_issue='0' report "Unsupported FP encoding reached FPU issue" severity failure;
             assert core_m.awvalid='0' and memory_issue='0'
                 report "Reserved memory encoding entered the data path" severity failure;
             assert not (resolved='1' and (branch_packet.pc=x"80000044" or branch_packet.pc=x"8000001C"))

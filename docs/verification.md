@@ -52,11 +52,11 @@ The test suite in `sim/` contains 35 dedicated self-checking VHDL testbenches co
 | `tb_talos_front_ras.vhd` | Physical fetch front end | Accepted prediction, refill and redirect stalls, retirement-qualified target and replacement metadata. |
 | `tb_talos_load_alignment.vhd` | Physical core/BRAM | Precise data alignment traps and aligned load controls. |
 | `tb_talos_fence.vhd` | Physical core/ROM/BRAM | Two FENCE instructions isolate older cold load/committed store publication and younger dependent and independent memory issue. |
-| `tb_talos_integer_illegal.vhd` | Physical core/ROM/BRAM | Eight reserved load/store/branch, ALU, indirect-jump and zero-word encodings trap with exact cause/PC, unchanged destination and no data-side issue. |
+| `tb_talos_integer_illegal.vhd` | Physical core/ROM/BRAM | Eleven precise integer/unsupported FP traps, no FP issue or memory access, preserved register state. |
 | `tb_talos_instruction_alignment.vhd` | Physical core/BRAM | Precise taken instruction-address alignment traps and aligned controls. |
 | `tb_talos_instruction_access_fault.vhd` | Physical core/AXI fabric | Instruction fetch DECERR and resumed execution. |
 | `tb_talos_branch_history.vhd` | Physical core/BRAM | Conditional branch history, checkpoints and two-lane fetch. |
-| `tb_talos_irq_csr.vhd` | Physical core/BRAM | Software interrupt after serialized CSR write. |
+| `tb_talos_irq_csr.vhd` | Physical core/BRAM | Software interrupt isolation and fixed MISA read/write/set/clear results. |
 | `tb_talos_memory.vhd` | Physical core/BRAM | Cold byte store, dirty eviction and dependent reload. |
 | `tb_talos_xbar.vhd` | SoC AXI crossbar | Address ownership, ROM read burst and decode errors. |
 | `tb_talos_bram.vhd` | SoC BRAM controller | Burst ownership and synchronous readback. |

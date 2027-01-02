@@ -1,6 +1,6 @@
 -- ==============================================================================
 -- Talos: Synthesizable Dual-Issue Out-of-Order RISC-V Processor Core
--- Commit: Privileged Control and Status Register (CSR) Bank (M/U-Mode)
+-- Commit: Machine-mode Control and Status Register (CSR) Bank
 -- Standard: VHDL-2008
 -- ==============================================================================
 
@@ -55,7 +55,9 @@ architecture rtl of talos_csr is
 
     -- Canonical RISC-V Privileged Registers
     signal mstatus_reg  : std_logic_vector(31 downto 0) := x"00001800"; -- MPP = 3 (M-Mode)
-    signal misa_reg     : std_logic_vector(31 downto 0) := x"40001124"; -- RV32IMF
+    -- Fixed architectural capability: RV32, integer and multiply/divide.
+    -- Floating-point execution units are not an architectural F register bank.
+    constant MISA_VALUE : std_logic_vector(31 downto 0) := x"40001100";
     signal mie_reg      : std_logic_vector(31 downto 0) := (others => '0');
     signal mtvec_reg    : std_logic_vector(31 downto 0) := x"00001004";
     signal mscratch_reg : std_logic_vector(31 downto 0) := (others => '0');
@@ -85,13 +87,13 @@ begin
     int_pending <= ext_pending or timer_pending or sw_pending;
 
     -- Combinational CSR Read Multiplexer
-    process(csr_addr, mstatus_reg, misa_reg, mie_reg, mtvec_reg,
+    process(csr_addr, mstatus_reg, mie_reg, mtvec_reg,
             mscratch_reg, mepc_reg, mcause_reg, mtval_reg, mip_reg,
             mcycle_reg, minstret_reg)
     begin
         case csr_addr is
             when CSR_MSTATUS   => rdata_comb <= mstatus_reg;
-            when CSR_MISA      => rdata_comb <= misa_reg;
+            when CSR_MISA      => rdata_comb <= MISA_VALUE;
             when CSR_MIE       => rdata_comb <= mie_reg;
             when CSR_MTVEC     => rdata_comb <= mtvec_reg;
             when CSR_MSCRATCH  => rdata_comb <= mscratch_reg;

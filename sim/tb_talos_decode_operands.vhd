@@ -70,8 +70,15 @@ begin
             unsigned(packet.rd_arch)=0 severity failure;
         check_illegal(x"0000100F","Unimplemented FENCE.I");
         check_illegal(x"0000700F","Reserved MISC-MEM funct3");
+        check_illegal(x"002081D3","Unimplemented FADD.S");
+        check_illegal(x"0020A187","Unimplemented FLW");
+        check_illegal(x"0030A027","Unimplemented FSW");
+        check_illegal(x"003021F3","Unimplemented fcsr");
+        check_illegal(x"002021F3","Unimplemented frm");
+        check_illegal(x"001021F3","Unimplemented fflags");
+        check_illegal(x"00000001","Unsupported compressed instruction");
         assert failures=0 report integer'image(failures) & " incorrect decoded integer controls" severity failure;
-        report "[PASS] tb_talos_decode_operands 17 source-role and twelve reserved-encoding cases";
+        report "[PASS] tb_talos_decode_operands 17 source-role and nineteen reserved or unsupported encoding cases";
         stop;
     end process;
 end architecture;
