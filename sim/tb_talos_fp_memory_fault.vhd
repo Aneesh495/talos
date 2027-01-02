@@ -16,32 +16,35 @@ architecture sim of tb_talos_fp_memory_fault is
     signal rom_m, uart_m, timer_m : axil_m2s_t;
     signal rom_s : axil_s2m_t;
     signal done : boolean := false;
-    signal fault_reads, redirects : natural := 0;
+    signal fault_reads, unmapped_reads, redirects : natural := 0;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
-    -- Actual BRAM program: FLW/FSW with FS=Off, then misaligned
-    -- FLW/FSW with FS=Initial. Exact handler causes/PCs, trap addresses,
-    -- preserved floating register, FFLAGS, mstatus and RAM readback.
+    -- Actual BRAM program: FS-off, misaligned and unmapped FP
+    -- memory operations, with separate precise causes and fault addresses.
+    -- The handler preserves the FP state, flags and backing RAM.
     constant program : words_t(0 to 65) := (
-       0=>x"08008693", 1=>x"30569073", 2=>x"10008313", 3=>x"000022B7",
+       0=>x"0C008693", 1=>x"30569073", 2=>x"10008313", 3=>x"000022B7",
        4=>x"3002A073", 5=>x"02A00113", 6=>x"D00100D3", 7=>x"0010D073",
        8=>x"000062B7", 9=>x"3002B073", 10=>x"00032087", 11=>x"00132227",
        12=>x"00432483", 13=>x"30002573", 14=>x"000022B7", 15=>x"3002A073",
        16=>x"C00085D3", 17=>x"00102673", 18=>x"30029073", 19=>x"00232087",
        20=>x"34302773", 21=>x"300027F3", 22=>x"00132327", 23=>x"34302873",
-       24=>x"30002CF3", 25=>x"00432D03", 26=>x"C0008AD3", 27=>x"00102B73",
-       28=>x"00032107", 29=>x"C0010BD3", 30=>x"30002C73", 31=>x"0000006F",
-       32=>x"342028F3", 33=>x"34102973", 34=>x"00490A13", 35=>x"341A1073",
-       36=>x"30200073",
+       24=>x"30002CF3", 25=>x"400003B7", 26=>x"0043A087", 27=>x"34302DF3",
+       28=>x"30002E73", 29=>x"0013A427", 30=>x"34302EF3", 31=>x"30002F73",
+       32=>x"00432D03", 33=>x"C0008AD3", 34=>x"00102B73", 35=>x"00032107",
+       36=>x"C0010BD3", 37=>x"30002C73", 38=>x"0000006F", 48=>x"342028F3",
+       49=>x"34102973", 50=>x"00490A13", 51=>x"341A1073", 52=>x"30200073",
        64=>x"40400000", 65=>x"12345678", others=>x"00000013");
-    constant expected_regs : regnums_t := (1,13,6,5,2,33,5,17,18,20,17,18,20,9,10,5,11,12,17,18,20,14,15,17,18,20,16,25,26,21,22,34,23,24);
+    constant expected_regs : regnums_t := (1,13,6,5,2,33,5,17,18,20,17,18,20,9,10,5,11,12,17,18,20,14,15,17,18,20,16,25,7,17,18,20,27,28,17,18,20,29,30,26,21,22,34,23,24);
     constant expected : words_t := (
-        x"80000000", x"80000080", x"80000100", x"00002000", x"0000002A", x"42280000",
+        x"80000000", x"800000C0", x"80000100", x"00002000", x"0000002A", x"42280000",
         x"00006000", x"00000002", x"80000028", x"8000002C", x"00000002", x"8000002C",
         x"80000030", x"12345678", x"00000000", x"00002000", x"0000002A", x"00000001",
         x"00000004", x"8000004C", x"80000050", x"80000102", x"00002000", x"00000006",
-        x"80000058", x"8000005C", x"80000106", x"00002000", x"12345678", x"0000002A",
-        x"00000001", x"40400000", x"00000003", x"80006000");
+        x"80000058", x"8000005C", x"80000106", x"00002000", x"40000000", x"00000005",
+        x"80000068", x"8000006C", x"40000004", x"00002000", x"00000007", x"80000074",
+        x"80000078", x"40000008", x"00002000", x"12345678", x"0000002A", x"00000001",
+        x"40400000", x"00000003", x"80006000");
 
 begin
     clk <= not clk after 5 ns;
@@ -76,9 +79,10 @@ begin
         for i in 0 to 3200 loop exit when done; tick; end loop;
         assert done report "Physical FP memory exception program did not retire" severity failure;
         assert fault_reads=0 report "FS-off memory accessed BRAM before both traps returned" severity failure;
-        assert redirects=8 report "Expected four exceptions and four MRET redirects" severity failure;
+        assert redirects=12 report "Expected six exceptions and six MRET redirects" severity failure;
+        assert unmapped_reads=2 report "Expected two actual unmapped access attempts" severity failure;
         for i in 0 to 10 loop tick; end loop;
-        report "[PASS] tb_talos_fp_memory_fault precise FS-off and alignment traps, preserved FP register, flags, FS and BRAM";
+        report "[PASS] tb_talos_fp_memory_fault precise FS-off, alignment and access traps, preserved FP register, flags, FS and BRAM";
         stop;
     end process;
     process(clk)
@@ -88,6 +92,9 @@ begin
             if redirect='1' then redirects<=redirects+1; end if;
             if redirects<4 and core_m.arvalid='1' and core_s.arready='1' and core_m.araddr=x"80000100" then
                 fault_reads<=fault_reads+1;
+            end if;
+            if core_m.arvalid='1' and core_s.arready='1' and core_m.araddr=x"40000000" then
+                unmapped_reads<=unmapped_reads+1;
             end if;
             assert core_m.awvalid='0' report "Faulting FP store emitted a write transaction" severity failure;
         end if;
@@ -116,7 +123,7 @@ begin
                     report "Unexpected physical FP memory retirement register " & integer'image(dest) & " expected x" & integer'image(expected_regs(n)) severity failure;
                 observed := values(tag);
                 -- Check FS and SD independently of MPP/MPIE changed by MRET.
-                if dest=10 or dest=15 or dest=25 or dest=24 then
+                if dest=10 or dest=15 or dest=25 or dest=24 or dest=28 or dest=30 then
                     observed := observed and x"80006000";
                 end if;
                 assert observed=expected(n)
