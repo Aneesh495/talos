@@ -45,6 +45,9 @@ architecture sim of tb_talos_rob is
     signal cdb_bus        : cdb_bus_t := (others => CDB_ENTRY_ZERO);
 
     -- Commit interface
+    signal alloc_branch0,alloc_branch1,branch_resolved,branch_actual_taken : std_logic := '0';
+    signal resolved_index : std_logic_vector(4 downto 0) := (others=>'0');
+    signal commit_branch0,commit_branch1,commit_taken0,commit_taken1 : std_logic;
     signal alloc_ras0,alloc_ras1,commit_ras0,commit_ras1 : ras_update_t := RAS_UPDATE_ZERO;
     signal commit_val0    : std_logic;
     signal commit_val1    : std_logic;
@@ -73,7 +76,7 @@ begin
             alloc_old_phys0   => alloc_old_phys0,
             alloc_has_dest0   => alloc_has_dest0,
             alloc_is_store0   => '0',
-            alloc_is_branch0  => '0',
+            alloc_is_branch0  => alloc_branch0,
             alloc_ckpt_id0    => (others => '0'),
             alloc_ras0        => alloc_ras0,
             alloc_val1        => alloc_val1,
@@ -83,7 +86,7 @@ begin
             alloc_old_phys1   => alloc_old_phys1,
             alloc_has_dest1   => alloc_has_dest1,
             alloc_is_store1   => '0',
-            alloc_is_branch1  => '0',
+            alloc_is_branch1  => alloc_branch1,
             alloc_ckpt_id1    => (others => '0'),
             alloc_ras1        => alloc_ras1,
             rob_has_space1    => rob_has_space1,
@@ -91,8 +94,9 @@ begin
             alloc_idx0_out    => alloc_idx0,
             alloc_idx1_out    => alloc_idx1,
             cdb_bus           => cdb_bus,
-            branch_resolved   => '0',
-            branch_rob_idx    => (others => '0'),
+            branch_resolved   => branch_resolved,
+            branch_actual_taken => branch_actual_taken,
+            branch_rob_idx    => resolved_index,
             branch_mispred    => '0',
             branch_target_pc  => (others => '0'),
             commit_val0       => commit_val0,
@@ -100,7 +104,8 @@ begin
             commit_rd_phys0   => commit_rd_phys0,
             commit_old_phys0  => commit_old_phys0,
             commit_is_store0  => open,
-            commit_is_branch0 => open,
+            commit_is_branch0 => commit_branch0,
+            commit_taken0     => commit_taken0,
             commit_ckpt_id0   => open,
             commit_ras0       => commit_ras0,
             commit_val1       => commit_val1,
@@ -108,7 +113,8 @@ begin
             commit_rd_phys1   => commit_rd_phys1,
             commit_old_phys1  => commit_old_phys1,
             commit_is_store1  => open,
-            commit_is_branch1 => open,
+            commit_is_branch1 => commit_branch1,
+            commit_taken1     => commit_taken1,
             commit_ckpt_id1   => open,
             commit_ras1       => commit_ras1,
             trap_val          => open,
@@ -194,6 +200,26 @@ begin
             report "Destinationless lane zero exposed stale register ownership" severity failure;
         assert commit_rd_arch1="00000" and commit_rd_phys1="000000" and commit_old_phys1="000000"
             report "Destinationless lane one exposed stale register ownership" severity failure;
+        -- Resolve younger taken first, then older not-taken. Both retire
+        -- together in program order and keep their independent outcomes.
+        wait until rising_edge(clk); wait for 1 ns;
+        target_idx0:=alloc_idx0; target_idx1:=alloc_idx1;
+        alloc_branch0<='1'; alloc_branch1<='1'; alloc_val0<='1'; alloc_val1<='1';
+        wait until rising_edge(clk); alloc_val0<='0'; alloc_val1<='0';
+        branch_resolved<='1'; branch_actual_taken<='1'; resolved_index<=target_idx1;
+        cdb_bus(0).valid<='1'; cdb_bus(0).rob_idx<=target_idx1;
+        wait until rising_edge(clk); wait for 1 ns;
+        assert commit_val0='0' and commit_val1='0' report "Younger branch outcome retired early" severity failure;
+        branch_actual_taken<='0'; resolved_index<=target_idx0;
+        cdb_bus(0).rob_idx<=target_idx0;
+        wait until rising_edge(clk); branch_resolved<='0'; cdb_bus<=(others=>CDB_ENTRY_ZERO); wait for 1 ns;
+        assert commit_val0='1' and commit_val1='1' and commit_branch0='1' and commit_branch1='1'
+            report "Completed conditional entries did not retire together" severity failure;
+        assert commit_taken0='0' and commit_taken1='1' report "Out-of-order outcome capture corrupted retirement history" severity failure;
+        wait until rising_edge(clk); wait for 1 ns;
+        assert commit_val0='0' and commit_val1='0' and commit_taken0='0' and commit_taken1='0'
+            report "Idle ROB replayed a branch outcome" severity failure;
+
         report "[PASS] tb_talos_rob verification successful.";
         std.env.stop;
     end process;

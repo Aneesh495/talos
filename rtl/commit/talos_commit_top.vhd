@@ -57,6 +57,7 @@ entity talos_commit_top is
         branch_resolved     : in  std_logic;
         branch_rob_idx      : in  std_logic_vector(ROB_INDEX_BITS-1 downto 0);
         branch_mispred      : in  std_logic;
+        branch_actual_taken : in std_logic := '0';
         branch_target_pc    : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
 
         -- In-Order Retirement Interface to Free List & cRAT
@@ -68,6 +69,7 @@ entity talos_commit_top is
         commit_is_branch0   : out std_logic;
         commit_ckpt_id0     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras0         : out ras_update_t := RAS_UPDATE_ZERO;
+        commit_taken0       : out std_logic := '0';
 
         commit_val1         : out std_logic;
         commit_rd_arch1     : out std_logic_vector(ARCH_REG_BITS-1 downto 0);
@@ -77,6 +79,7 @@ entity talos_commit_top is
         commit_is_branch1   : out std_logic;
         commit_ckpt_id1     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras1         : out ras_update_t := RAS_UPDATE_ZERO;
+        commit_taken1       : out std_logic := '0';
 
         -- CSR Instruction Port
         csr_en              : in  std_logic;
@@ -165,6 +168,7 @@ begin
             branch_resolved     => branch_resolved,
             branch_rob_idx      => branch_rob_idx,
             branch_mispred      => branch_mispred,
+            branch_actual_taken => branch_actual_taken,
             branch_target_pc    => branch_target_pc,
             commit_val0         => commit_val0,
             commit_rd_arch0     => commit_rd_arch0,
@@ -174,6 +178,7 @@ begin
             commit_is_branch0   => commit_is_branch0,
             commit_ckpt_id0     => commit_ckpt_id0,
             commit_ras0         => commit_ras0,
+            commit_taken0       => commit_taken0,
             commit_val1         => commit_val1,
             commit_rd_arch1     => commit_rd_arch1,
             commit_rd_phys1     => commit_rd_phys1,
@@ -182,6 +187,7 @@ begin
             commit_is_branch1   => commit_is_branch1,
             commit_ckpt_id1     => commit_ckpt_id1,
             commit_ras1         => commit_ras1,
+            commit_taken1       => commit_taken1,
             trap_val            => rob_trap_val,
             trap_pc             => rob_trap_pc,
             trap_cause          => rob_trap_cause,
