@@ -42,6 +42,8 @@ architecture sim of tb_talos_rename is
     signal bank_req0, bank_req1, bank_ready, bank_restore, bank_free : std_logic := '0';
     signal bank_tag0, bank_tag1, bank_free_tag : std_logic_vector(6 downto 0) := (others => '0');
     signal bank_mask, bank_restore_mask : std_logic_vector(127 downto 0) := (others => '0');
+    signal rat_ready_wide : std_logic_vector(127 downto 0);
+    signal rat_table_wide : std_logic_vector(447 downto 0);
     signal small_req0, small_req1, small_ready, small_restore, small_free : std_logic := '0';
     signal small_tag0, small_tag1, small_free_tag : std_logic_vector(2 downto 0) := (others => '0');
     signal small_mask, small_restore_mask : std_logic_vector(7 downto 0) := (others => '0');
@@ -106,6 +108,21 @@ begin
             commit_free_val1 => '0', commit_free_tag1 => (others => '0'),
             restore_valid => bank_restore, restore_mask => bank_restore_mask, current_mask => bank_mask
         );
+    wide_rat : entity work.talos_rat
+        generic map (ARCH_REGS => 64, PHYS_REGS => 128, TAG_BITS => 7)
+        port map (
+            clk => clk, rst_n => rst_n,
+            ren_req0 => '0', rs1_arch0 => (others => '0'), rs2_arch0 => (others => '0'),
+            rd_arch0 => (others => '0'), alloc_tag0 => (others => '0'), has_dest0 => '0',
+            rs1_phys0 => open, rs1_ready0 => open, rs2_phys0 => open, rs2_ready0 => open,
+            old_rd_phys0 => open,
+            ren_req1 => '0', rs1_arch1 => (others => '0'), rs2_arch1 => (others => '0'),
+            rd_arch1 => (others => '0'), alloc_tag1 => (others => '0'), has_dest1 => '0',
+            rs1_phys1 => open, rs1_ready1 => open, rs2_phys1 => open, rs2_ready1 => open,
+            old_rd_phys1 => open, cdb_bus => (others => CDB_ENTRY_ZERO),
+            restore_valid => '0', restore_rat_table => (others => '0'), restore_ready_mask => (others => '0'),
+            current_rat_table => rat_table_wide, current_ready_mask => rat_ready_wide
+        );
     small_allocator : entity work.talos_free_list
         generic map (TOTAL_PREGS => 8, TAG_BITS => 3, INITIAL_ARCH_REGS => 4)
         port map (
@@ -137,6 +154,8 @@ begin
         assert wide_mask = (127 downto 32 => '1', 31 downto 0 => '0')
             report "128-entry allocator must reset according to its geometry" severity failure;
 
+        assert rat_ready_wide = (127 downto 64 => '0', 63 downto 0 => '1')
+            report "All initial architectural mappings must be ready in a 64-register RAT" severity failure;
         verify(small_mask = x"F0", "Eight-entry bank reserves four mappings");
         verify(bank_mask = (127 downto 64 => '1', 63 downto 0 => '0'),
             "Expanded bank reserves sixty-four mappings");
