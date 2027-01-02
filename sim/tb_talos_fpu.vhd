@@ -66,11 +66,12 @@ begin
             mode : std_logic_vector(2 downto 0);
             expected : std_logic_vector(31 downto 0);
             expected_flags : std_logic_vector(4 downto 0);
-            unused : std_logic_vector(31 downto 0) := x"00000000"
+            unused : std_logic_vector(31 downto 0) := x"00000000";
+            operation : fpu_op_t := FPU_CVT_W_S
         ) is
         begin
             req_val <= '1';
-            fpu_op <= FPU_CVT_W_S;
+            fpu_op <= operation;
             src1 <= value;
             src2 <= unused;
             rm <= mode;
@@ -80,7 +81,7 @@ begin
             conversion_cases := conversion_cases + 1;
             if resp_val /= '1' or resp_data /= expected or resp_flags /= expected_flags then
                 conversion_failures := conversion_failures + 1;
-                report "FCVT.W.S " & to_hstring(value) & " rm=" & to_hstring(mode) &
+                report fpu_op_t'image(operation) & " " & to_hstring(value) & " rm=" & to_hstring(mode) &
                     " expected=" & to_hstring(expected) & "/" & to_hstring(expected_flags) &
                     " observed=" & to_hstring(resp_data) & "/" & to_hstring(resp_flags)
                     severity note;
@@ -187,6 +188,82 @@ begin
             report integer'image(conversion_failures) & " of " & integer'image(conversion_cases) &
                 " signed conversion checks failed" severity failure;
         report "Signed conversion checks passed: " & integer'image(conversion_cases);
+
+
+        conversion_cases := 0;
+        conversion_failures := 0;
+        -- Signed integer bits are not binary32 inputs. Expected words
+        -- independently derived by exact integer quotient and remainder.
+        check_signed_cvt(x"00000000", RM_RNE, x"00000000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"00000001", RM_RNE, x"3F800000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FFFFFFFF", RM_RNE, x"BF800000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"0000000A", RM_RNE, x"41200000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FFFFFFF6", RM_RNE, x"C1200000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"007FFFFF", RM_RNE, x"4AFFFFFE", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"00800000", RM_RNE, x"4B000000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"00FFFFFF", RM_RNE, x"4B7FFFFF", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000000", RM_RNE, x"4B800000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000001", RM_RNE, x"4B800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000001", RM_RTZ, x"4B800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000001", RM_RDN, x"4B800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000001", RM_RUP, x"4B800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000001", RM_RMM, x"4B800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000003", RM_RNE, x"4B800002", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000003", RM_RTZ, x"4B800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000003", RM_RDN, x"4B800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000003", RM_RUP, x"4B800002", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"01000003", RM_RMM, x"4B800002", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFF", RM_RNE, x"CB800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFF", RM_RTZ, x"CB800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFF", RM_RDN, x"CB800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFF", RM_RUP, x"CB800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFF", RM_RMM, x"CB800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFD", RM_RNE, x"CB800002", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFD", RM_RTZ, x"CB800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFD", RM_RDN, x"CB800002", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFD", RM_RUP, x"CB800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FEFFFFFD", RM_RMM, x"CB800002", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FFFFFFF", RM_RNE, x"4F000000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FFFFFFF", RM_RTZ, x"4EFFFFFF", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FFFFFFF", RM_RDN, x"4EFFFFFF", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FFFFFFF", RM_RUP, x"4F000000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FFFFFFF", RM_RMM, x"4F000000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000000", RM_RNE, x"CF000000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000000", RM_RTZ, x"CF000000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000000", RM_RDN, x"CF000000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000000", RM_RUP, x"CF000000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000000", RM_RMM, x"CF000000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000001", RM_RNE, x"CF000000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000001", RM_RTZ, x"CEFFFFFF", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000001", RM_RDN, x"CF000000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000001", RM_RUP, x"CEFFFFFF", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"80000001", RM_RMM, x"CF000000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FC00000", RM_RNE, x"4EFF8000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FC00000", RM_RTZ, x"4EFF8000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FC00000", RM_RDN, x"4EFF8000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FC00000", RM_RUP, x"4EFF8000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7FC00000", RM_RMM, x"4EFF8000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"FFC00000", RM_RNE, x"CA800000", "00000", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7F800001", RM_RNE, x"4EFF0000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7F800001", RM_RTZ, x"4EFF0000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7F800001", RM_RDN, x"4EFF0000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7F800001", RM_RUP, x"4EFF0001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"7F800001", RM_RMM, x"4EFF0000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"40000040", RM_RNE, x"4E800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"40000040", RM_RTZ, x"4E800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"40000040", RM_RDN, x"4E800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"40000040", RM_RUP, x"4E800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"40000040", RM_RMM, x"4E800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"BFFFFFC0", RM_RNE, x"CE800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"BFFFFFC0", RM_RTZ, x"CE800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"BFFFFFC0", RM_RDN, x"CE800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"BFFFFFC0", RM_RUP, x"CE800000", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"BFFFFFC0", RM_RMM, x"CE800001", "00001", x"00000000", FPU_CVT_S_W);
+        check_signed_cvt(x"0000000A", RM_RNE, x"41200000", "00000", x"7FC00000", FPU_CVT_S_W);
+        assert conversion_failures = 0
+            report integer'image(conversion_failures) & " of " & integer'image(conversion_cases) &
+                " signed word-to-float checks failed" severity failure;
+        report "Signed word-to-float checks passed: " & integer'image(conversion_cases);
 
         report "[PASS] tb_talos_fpu verification successful.";
         std.env.stop;
