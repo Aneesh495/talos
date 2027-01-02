@@ -84,6 +84,7 @@ begin
                 -- Integer Register-Immediate ALU Operations (OPC_OP_IMM)
                 -- -------------------------------------------------------------
                 when OPC_OP_IMM =>
+                    pkt.rs2_arch := (others => '0'); -- I-format immediate, not rs2
                     pkt.fu_type  := FU_ALU0;
                     pkt.use_imm  := '1';
                     pkt.imm      := imm_i;
@@ -156,6 +157,8 @@ begin
                 -- Upper Immediates (LUI, AUIPC)
                 -- -------------------------------------------------------------
                 when OPC_LUI =>
+                    pkt.rs1_arch := (others => '0');
+                    pkt.rs2_arch := (others => '0');
                     pkt.fu_type  := FU_ALU0;
                     pkt.alu_op   := ALU_LUI;
                     pkt.use_imm  := '1';
@@ -163,6 +166,8 @@ begin
                     pkt.has_dest := bool_to_sl(rd /= "00000");
 
                 when OPC_AUIPC =>
+                    pkt.rs1_arch := (others => '0');
+                    pkt.rs2_arch := (others => '0');
                     pkt.fu_type  := FU_ALU0;
                     pkt.alu_op   := ALU_AUIPC;
                     pkt.use_imm  := '1';
@@ -204,6 +209,7 @@ begin
                     pkt.has_dest  := bool_to_sl(rd /= "00000");
 
                 when OPC_JALR =>
+                    pkt.rs2_arch := (others => '0'); -- I-format immediate, not rs2
                     pkt.fu_type   := FU_BRANCH;
                     pkt.br_op     := BR_JALR;
                     pkt.is_jump   := '1';
@@ -215,6 +221,7 @@ begin
                 -- Load Operations (OPC_LOAD)
                 -- -------------------------------------------------------------
                 when OPC_LOAD =>
+                    pkt.rs2_arch := (others => '0'); -- I-format immediate, not rs2
                     pkt.fu_type  := FU_MEM;
                     pkt.is_load  := '1';
                     pkt.use_imm  := '1';

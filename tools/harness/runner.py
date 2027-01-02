@@ -29,6 +29,7 @@ UNIT_TESTS = [
     {"name": "tb_talos_boot", "description": "ROM redirect and physical BRAM instruction retirement", "vhd": "sim/tb_talos_boot.vhd", "category": "unit"},
     {"name": "tb_talos_irq", "description": "Machine interrupt qualification and cause encoding", "vhd": "sim/tb_talos_irq.vhd", "category": "unit"},
     {"name": "tb_talos_irq_boot", "description": "Physical BRAM timer interrupt and committed store boundary", "vhd": "sim/tb_talos_irq_boot.vhd", "category": "unit"},
+    {"name": "tb_talos_decode_operands", "description": "Literal RV32 integer and CSR architectural source roles", "vhd": "sim/tb_talos_decode_operands.vhd", "category": "unit"},
     {"name": "tb_talos_branch_squash", "description": "Physical older branch squashes a resolved younger jump", "vhd": "sim/tb_talos_branch_squash.vhd", "category": "unit"},
     {"name": "tb_talos_irq_branch", "description": "Physical BRAM external interrupt after taken-branch recovery", "vhd": "sim/tb_talos_irq_branch.vhd", "category": "unit"},
     {"name": "tb_talos_irq_csr", "description": "Physical BRAM software interrupt after serialized CSR write", "vhd": "sim/tb_talos_irq_csr.vhd", "category": "unit"},
