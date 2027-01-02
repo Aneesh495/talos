@@ -35,7 +35,7 @@ addresses similarly become illegal before rename or at actual execution.
 With the opt-in generic, decode distinguishes integer architectural indexes
 0–31 from floating indexes 32–63. Even f0 is a real destination, unlike x0.
 The subset supports FADD.S, FSUB.S, FMUL.S, FCVT.W.S, FCVT.S.W with signed
-integer operands, FEQ.S, FLT.S, FLE.S, FLW and FSW. All other F encodings
+integer operands, FEQ.S, FLT.S, FLE.S, FMIN.S, FMAX.S, FLW and FSW. All other F encodings
 remain illegal. FP and CSR work is serialized at the relevant dispatch
 boundaries: committed FS and frm are consulted before execution, static
 rounding modes 0–4 are accepted, dynamic mode uses committed frm, and
@@ -47,7 +47,7 @@ accrues only at successful retirement; an FP load marks FS dirty only when
 its floating destination retires, and an FP store does not itself change FS.
 No incomplete F capability bit is enabled. Remaining operations include
 unsigned conversions, division, square root, fused operations, sign injection,
-classification, moves and min/max; complete F and IEEE-754 conformance
+classification and moves; complete F and IEEE-754 conformance
 remain unverified.
 
 ## Reference emulator
@@ -77,7 +77,7 @@ trace results, including the explicit experimental mode. In the opt-in core,
 `tb_talos_fp_boot` boots real BRAM words through the ROM and AXI, verifies
 actual integer and floating register retirement, dynamic RNE/RUP, NX flags,
 FS-off and invalid dynamic-rounding traps, wrong-path suppression and
-aligned floating load/store readback. CI repeats these tests from a detached
+aligned floating load/store readback. The separate FP memory exception program verifies FS-off and misaligned loads/stores, exact trap causes and architectural addresses, preserved registers, status, and RAM. CI repeats these tests from a detached
 exact committed source kit.
 
 ## Standalone signed binary32-to-word conversion
@@ -226,3 +226,7 @@ ties, infinities/NaNs, directed overflow, plus seeded mixed exponents.
 The testbench has a larger simulated time bound for the expanded literal
 suite; it still must reach its pass marker. The table verifies the standalone functional unit; no complete architectural
 F claim, timing closure or silicon frequency claim follows from these tests.
+
+## Scalar minimum and maximum
+
+The opt-in FMIN.S/FMAX.S path selects the exact binary32 operand without rounding. Signed zero is ordered with -0 below +0 for selection (distinct from FEQ's equality semantics). With one NaN, return the numeric operand; with two, return canonical quiet NaN. A signaling NaN raises NV regardless of the selected result; quiet NaNs alone do not. The directed controls compare independently decoded binary32 values and raw expected encodings, including swapped operand order, zeros, subnormals, infinities and NaN payloads. The physical boot program checks the selected register bits and accrued NV while preserving previous NX. Reserved funct3 values remain illegal, and the default core rejects both operations.

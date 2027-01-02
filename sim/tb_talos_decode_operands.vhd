@@ -115,6 +115,10 @@ begin
         check_fp(x"C0010053",FPU_CVT_W_S,34,0,0,'0',"000");
         check_fp(x"A0009453",FPU_FLT,33,32,8,'1',"000");
         check_fp(x"D004F253",FPU_CVT_S_W,9,0,36,'1',"111");
+        check_fp(x"28100153",FPU_FMIN,32,33,34,'1',"000");
+        check_fp(x"28101053",FPU_FMAX,32,33,32,'1',"000");
+        check_fp_illegal(x"28102153");
+        check_fp_illegal(x"28107153");
         check_fp_illegal(x"00105153");
         check_fp_illegal(x"D0108053");
         check_fp_illegal(x"18100153");

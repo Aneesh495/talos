@@ -81,8 +81,8 @@ architecture rtl of talos_fpu_top is
         negative := value(31) = '1';
         if mode /= RM_RNE and mode /= RM_RTZ and mode /= RM_RDN and
            mode /= RM_RUP and mode /= RM_RMM then
-            -- No architectural frm exists yet; reserved/unresolved
-            -- encodings do not perform a valid standalone conversion.
+            -- Reserved/unresolved encodings do not perform a valid
+            -- standalone conversion; architectural frm is resolved before issue.
             exceptions(FP_FLAG_NV_BIT) := '1';
             return;
         end if;
@@ -293,7 +293,7 @@ begin
             if flush = '1' then
                 misc_val <= '0';
             else
-                misc_val <= req_val and bool_to_sl(fpu_op = FPU_FEQ or fpu_op = FPU_FLT or fpu_op = FPU_FLE or fpu_op = FPU_CVT_W_S or fpu_op = FPU_CVT_S_W);
+                misc_val <= req_val and bool_to_sl(fpu_op = FPU_FEQ or fpu_op = FPU_FLT or fpu_op = FPU_FLE or fpu_op = FPU_CVT_W_S or fpu_op = FPU_CVT_S_W or fpu_op = FPU_FMIN or fpu_op = FPU_FMAX);
                 flags    := (others => '0');
                 res      := (others => '0');
                 s1_f     := src1;
@@ -303,6 +303,34 @@ begin
                     convert_signed_word(s1_f, rm, res, flags);
                 elsif fpu_op = FPU_CVT_S_W then
                     convert_word_to_binary32(s1_f, rm, res, flags);
+                elsif fpu_op = FPU_FMIN or fpu_op = FPU_FMAX then
+                    -- RISC-V minimumNumber/maximumNumber selects the numeric
+                    -- operand when only one is NaN. Signaling NaNs raise NV;
+                    -- two NaNs yield the canonical result. No rounding occurs.
+                    if fp_is_snan(s1_f) or fp_is_snan(s2_f) then
+                        flags(FP_FLAG_NV_BIT) := '1';
+                    end if;
+                    if fp_is_nan(s1_f) and fp_is_nan(s2_f) then
+                        res := FP32_CANONICAL_QNAN;
+                    elsif fp_is_nan(s1_f) then
+                        res := s2_f;
+                    elsif fp_is_nan(s2_f) then
+                        res := s1_f;
+                    else
+                        -- Unlike FEQ, order -0 below +0 for min/max.
+                        if s1_f(31) /= s2_f(31) then
+                            flt := s1_f(31) = '1';
+                        elsif s1_f(31) = '0' then
+                            flt := unsigned(s1_f) < unsigned(s2_f);
+                        else
+                            flt := unsigned(s1_f) > unsigned(s2_f);
+                        end if;
+                        if (fpu_op = FPU_FMIN and flt) or (fpu_op = FPU_FMAX and not flt) then
+                            res := s1_f;
+                        else
+                            res := s2_f;
+                        end if;
+                    end if;
                 elsif fp_is_nan(s1_f) or fp_is_nan(s2_f) then
                     -- FEQ is quiet for qNaN, but signaling NaNs raise
                     -- invalid. Ordered FLT/FLE signal for any NaN.
@@ -380,7 +408,8 @@ begin
                 resp_data  <= mul_data;
                 resp_flags <= mul_flags;
             elsif (pipe_op = FPU_FEQ or pipe_op = FPU_FLT or pipe_op = FPU_FLE or
-                   pipe_op = FPU_CVT_W_S or pipe_op = FPU_CVT_S_W) and misc_val = '1' then
+                   pipe_op = FPU_CVT_W_S or pipe_op = FPU_CVT_S_W or
+                   pipe_op = FPU_FMIN or pipe_op = FPU_FMAX) and misc_val = '1' then
                 resp_val   <= '1';
                 resp_data  <= misc_data;
                 resp_flags <= misc_flags;
