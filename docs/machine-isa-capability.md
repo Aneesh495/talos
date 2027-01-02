@@ -280,6 +280,6 @@ overflow. This bounded combinational path shares the existing registered
 tag/flush interface. Synthesis timing and area are not established.
 The native literal suite checks 82 pairs across five rounding modes
 against independent exact rational comparisons between adjacent binary32
-encodings; the physical boot program checks committed rounding and flags,
+encodings. `python3 tools/harness/test_fpu_division_oracle.py` independently recomputes every committed literal using exact Python fractions and checks each operand pair has all five modes. `make check` runs it automatically before native simulation; the physical boot program checks committed rounding and flags,
 with default ISA capability unchanged. Square root and fused operations
 remain outside the opt-in subset.

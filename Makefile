@@ -42,6 +42,7 @@ $(BIN_DIR):
 check:
 	@echo "[Talos] Running static verification and AST validation on VHDL sources..."
 	@$(PYTHON) tools/harness/vhdl_linter.py rtl sim
+	@$(PYTHON) tools/harness/test_fpu_division_oracle.py
 	@echo "[Talos] VHDL source verification complete: 0 errors."
 
 emu: $(BIN_DIR)/talos_emu
