@@ -34,7 +34,8 @@ entity talos_btb is
         update_target   : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
         update_is_call  : in  std_logic;
         update_is_return: in  std_logic;
-        second_update   : in  btb_update_t := BTB_UPDATE_ZERO
+        second_update   : in  btb_update_t := BTB_UPDATE_ZERO;
+        query_accept    : in  std_logic := '0'
     );
 end entity talos_btb;
 
@@ -102,7 +103,8 @@ begin
     process(clk, rst_n)
         variable first_idx, second_idx : integer range 0 to SETS-1;
         variable first_set, second_set : btb_set_t;
-        variable first_lru, second_lru : std_logic;
+        variable first_lru, second_lru, hit_lru : std_logic;
+        variable accepted_hit : boolean;
         procedure apply_update(variable entries : inout btb_set_t;
                                variable replace_bit : inout std_logic;
                                packet : btb_update_t) is
@@ -134,10 +136,25 @@ begin
             end loop;
             lru_bits <= (others=>'0');
         elsif rising_edge(clk) then
+            -- Fetch uses the pre-edge table. An accepted hit is applied to
+            -- replacement state before ordered retirement writes on this edge.
+            accepted_hit := false;
+            hit_lru := '0';
+            if query_accept='1' then
+                if btb_table(query_idx)(0).valid='1' and btb_table(query_idx)(0).tag=query_tag then
+                    accepted_hit := true; hit_lru := '1';
+                elsif btb_table(query_idx)(1).valid='1' and btb_table(query_idx)(1).tag=query_tag then
+                    accepted_hit := true; hit_lru := '0';
+                end if;
+            end if;
+            if accepted_hit then
+                lru_bits(query_idx) <= hit_lru;
+            end if;
             if update_valid='1' then
                 first_idx := to_integer(unsigned(update_pc(INDEX_BITS+1 downto 2)));
                 first_set := btb_table(first_idx);
                 first_lru := lru_bits(first_idx);
+                if accepted_hit and first_idx=query_idx then first_lru:=hit_lru; end if;
                 apply_update(first_set,first_lru,
                              (update_valid,update_pc,update_target,update_is_call,update_is_return));
                 if second_update.valid='1' then
@@ -147,6 +164,7 @@ begin
                     else
                         second_set := btb_table(second_idx);
                         second_lru := lru_bits(second_idx);
+                if accepted_hit and second_idx=query_idx then second_lru:=hit_lru; end if;
                         apply_update(second_set,second_lru,second_update);
                         btb_table(second_idx) <= second_set;
                         lru_bits(second_idx) <= second_lru;
@@ -158,6 +176,7 @@ begin
                 second_idx := to_integer(unsigned(second_update.pc(INDEX_BITS+1 downto 2)));
                 second_set := btb_table(second_idx);
                 second_lru := lru_bits(second_idx);
+                        if accepted_hit and second_idx=query_idx then second_lru:=hit_lru; end if;
                 apply_update(second_set,second_lru,second_update);
                 btb_table(second_idx) <= second_set;
                 lru_bits(second_idx) <= second_lru;

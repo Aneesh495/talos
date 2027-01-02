@@ -8,7 +8,8 @@ use work.talos_axi4_pkg.all;
 entity tb_talos_front_ras is end entity;
 architecture sim of tb_talos_front_ras is
     signal clk : std_logic := '0';
-    signal rst_n, stall, train, call_hint, return_hint : std_logic := '0';
+    signal rst_n, stall, train, call_hint, return_hint, redirect : std_logic := '0';
+    signal redirect_pc : std_logic_vector(31 downto 0):=(others=>'0');
     signal train_pc, train_target, araddr : std_logic_vector(31 downto 0) := (others=>'0');
     signal arvalid, arready, rvalid, rready, rlast : std_logic := '0';
     signal physical_first, physical_second : btb_update_t := BTB_UPDATE_ZERO;
@@ -17,7 +18,7 @@ begin
     clk<=not clk after 5 ns;
     front : entity work.talos_front_top port map(
         clk=>clk,rst_n=>rst_n,stall=>stall,flush=>'0',
-        trap_redirect_valid=>'0',trap_redirect_pc=>(others=>'0'),
+        trap_redirect_valid=>redirect,trap_redirect_pc=>redirect_pc,
         branch_mispred_valid=>'0',branch_mispred_pc=>(others=>'0'),restore_tos=>(others=>'0'),
         resolve_valid=>train,resolve_pc=>train_pc,resolve_target=>train_target,
         resolve_ghr=>(others=>'0'),resolve_taken=>'1',resolve_mispred=>'0',
@@ -46,6 +47,8 @@ begin
         alias committed_hit is << signal .tb_talos_front_ras.committed_front.btb_hit : std_logic >>;
         alias depth is << signal .tb_talos_front_ras.front.current_tos : std_logic_vector(4 downto 0) >>;
         alias top is << signal .tb_talos_front_ras.front.ras_pop_addr : std_logic_vector(31 downto 0) >>;
+        alias lookup_hit is << signal .tb_talos_front_ras.front.btb_hit : std_logic >>;
+        alias accepted is << signal .tb_talos_front_ras.front.fetch_accept : std_logic >>;
         alias pc is << signal .tb_talos_front_ras.front.fetch_pc : std_logic_vector(31 downto 0) >>;
         procedure tick is begin wait until rising_edge(clk); wait for 1 ns; end procedure;
         procedure refill(addr, first_word : std_logic_vector(31 downto 0)) is
@@ -91,6 +94,31 @@ begin
         tick;stall<='1';tick;
         assert pc=x"00001004" and unsigned(depth)=0
             report "Accepted return did not predict and consume exactly one link" severity failure;
+        -- 0x1000 and 0x2000 conflict in the same BTB set. The return
+        -- was the last write; an accepted hit on the older call must now
+        -- make the return the victim of the next conflicting installation.
+        redirect_pc<=x"00001000";redirect<='1';tick;redirect<='0';wait for 1 ns;
+        assert pc=x"00001000" and lookup_hit='1' severity failure;
+        stall<='0';wait for 1 ns;
+        for k in 0 to 30 loop exit when accepted='1' or arvalid='1';tick;end loop;
+        if arvalid='1' then refill(x"00001000",x"000010EF");end if;
+        for k in 0 to 12 loop exit when pc=x"00002000";tick;end loop;
+        assert pc=x"00002000" report "Older call did not execute a real accepted BTB hit" severity failure;
+        stall<='1';tick;
+        train_pc<=x"00003000";train_target<=x"00006000";call_hint<='0';return_hint<='0';
+        train<='1';tick;train<='0';
+        redirect_pc<=x"00001000";redirect<='1';tick;redirect<='0';wait for 1 ns;
+        assert lookup_hit='1' report "Accepted BTB hit failed to protect the older entry from eviction" severity failure;
+        redirect_pc<=x"00002000";redirect<='1';tick;redirect<='0';wait for 1 ns;
+        assert lookup_hit='0' report "Least-recently-used return was not evicted" severity failure;
+        -- A stalled lookup on the older call must not protect it.
+        redirect_pc<=x"00001000";redirect<='1';tick;redirect<='0';
+        for k in 0 to 3 loop tick;end loop;
+        assert lookup_hit='1' and accepted='0' severity failure;
+        train_pc<=x"00004000";train_target<=x"00007000";train<='1';tick;train<='0';wait for 1 ns;
+        assert lookup_hit='0' report "Stalled BTB lookup incorrectly refreshed replacement recency" severity failure;
+        redirect_pc<=x"00003000";redirect<='1';tick;redirect<='0';wait for 1 ns;
+        assert lookup_hit='1' report "Most recently installed target was incorrectly evicted" severity failure;
         report "[PASS] tb_talos_front_ras accepted predicted call and return only";
         stop;
     end process;

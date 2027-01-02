@@ -88,7 +88,7 @@ The RTL targets RV32IMF and machine-mode CSRs. The native integration oracle cur
 | **ISA** | RV32IMF + Zicsr | Target ISA; bounded native RV32IM execution and separately tested functional units. |
 | **Pipeline Depth** | 8 Stages | Fetch (IF), Decode (ID), Rename (RN), Dispatch (DP), Issue (IS), Execute (EX), Memory (ME), Commit (CM). |
 | **Fetch Width** | 2 Instructions | Decoupled 64-bit fetch packet with 8-entry Fetch FIFO buffer. |
-| **Branch Predictor** | Gshare + BTB + RAS | 1024-entry PHT and 10-bit conditional GHR trained/restored at retirement; 2-way 256-entry BTB remains execution-trained; 16-entry committed RAS. |
+| **Branch Predictor** | Gshare + BTB + RAS | 1024-entry PHT and 10-bit conditional GHR trained/restored at retirement; 2-way 256-entry physical BTB trained at retirement with accepted-hit replacement recency; 16-entry committed RAS. |
 | **Register Renaming** | Unified PRF (R10k) | Speculative RAT (sRAT) with intra-cycle RAW forwarding; 32 architectural registers mapped to 64 physical registers. |
 | **Redirect Recovery** | Committed state | Integrated core restores the committed RAT and free/ready masks, including the retiring instruction. Eight speculative snapshots remain a separately tested component. |
 | **Issue Window** | 24 RS Entries | Distributed: 8-entry ALU/Branch, 4-entry Multiplier/Divider, 8-entry Memory/AGU, 4-entry FPU. |

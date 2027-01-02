@@ -10,7 +10,7 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
 - **Fetch Width**: Dual-instruction (64-bit) decoupled fetch with 8-entry instruction fetch queue.
 - **Branch Prediction**:
   - Combined Gshare dynamic two-level predictor (1024-entry pattern history table, 10-bit speculative and committed conditional histories); physical direction-table training is retirement-qualified.
-  - 2-way set-associative Branch Target Buffer (128 sets, 256 entries); target training still occurs at execution resolution.
+  - 2-way set-associative Branch Target Buffer (128 sets, 256 entries); physical target training occurs at ordered retirement; accepted fetch hits update replacement recency.
   - 16-entry Return Address Stack (RAS) whose integrated core mode consumes ordered retired x1/x5 call/return hints; standalone speculative pointer recovery does not restore overwritten contents.
 - **Execution Paradigm**: Out-of-order execution with in-order retirement using an explicit Physical Register File (PRF).
 - **Register Renaming**: Speculative Register Alias Table (RAT) supporting intra-cycle dual-instruction RAW forwarding. The eight-entry checkpoint component remains separately testable; the core instead uses committed-map recovery at retirement.
@@ -144,5 +144,5 @@ Talos implements an explicit physical register renaming scheme:
   2. The old physical register `P_old` is reclaimed and pushed back onto the Free List.
 - If a branch misprediction retires or a precise redirect invalidates younger work:
   - The integrated path restores the sRAT from the committed map, overlaying valid retiring destinations on the redirect edge. The live physical-register set derived from that map defines the ready and free masks.
-  - The committed conditional history includes both ordered retiring conditionals before restoring speculative GHR. PHT training consumes each retired branch's saved fetch PC/history; same-counter dual updates compose. The committed RAS preserves its contents across redirects. BTB training remains speculative at execution.
+  - The committed conditional history includes both ordered retiring conditionals before restoring speculative GHR. PHT training consumes each retired branch's saved fetch PC/history; same-counter dual updates compose. The committed RAS preserves its contents across redirects. The physical BTB trains on resolved, aligned retiring control-flow packets; the encoded target is distinct from the recovery PC. Accepted fetch hits update replacement metadata, which can be speculative.
   - This is an architectural recovery mechanism, not a measured single-cycle end-to-end latency or a full speculative checkpoint restore. See [conditional history](conditional-branch-history.md) and [return-stack occupancy](return-stack-occupancy.md).

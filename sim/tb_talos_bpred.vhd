@@ -48,6 +48,7 @@ architecture sim of tb_talos_bpred is
     signal btb_fetch_pc   : std_logic_vector(31 downto 0) := (others => '0');
     signal btb_hit        : std_logic;
     signal btb_call, btb_return : std_logic;
+    signal btb_query_accept : std_logic := '0';
     signal btb_second_update : btb_update_t := BTB_UPDATE_ZERO;
     signal btb_target_pc  : std_logic_vector(31 downto 0);
     signal btb_update_val : std_logic := '0';
@@ -122,7 +123,8 @@ begin
             update_target    => btb_update_tgt,
             update_is_call   => '0',
             update_is_return => '0',
-            second_update    => btb_second_update
+            second_update    => btb_second_update,
+            query_accept     => btb_query_accept
         );
 
     u_ras : entity work.talos_ras
@@ -199,6 +201,21 @@ begin
         assert btb_hit='1' and btb_target_pc=x"80006000" report "First distinct set update lost" severity failure;
         btb_fetch_pc<=x"80000040";wait for 1 ns;
         assert btb_hit='1' and btb_target_pc=x"80007000" report "Second distinct set update lost" severity failure;
+
+        -- Same-edge accepted hit protects its pre-edge way before the
+        -- conflicting retirement allocates; recency then follows the write.
+        btb_update_val<='1';btb_update_pc<=x"800001D0";btb_update_tgt<=x"80008000";
+        wait until rising_edge(clk);wait for 1 ns;
+        btb_update_pc<=x"800003D0";btb_update_tgt<=x"80009000";
+        wait until rising_edge(clk);wait for 1 ns;
+        btb_fetch_pc<=x"800001D0";btb_query_accept<='1';
+        btb_update_pc<=x"800005D0";btb_update_tgt<=x"8000A000";
+        wait until rising_edge(clk);wait for 1 ns;btb_update_val<='0';btb_query_accept<='0';
+        assert btb_hit='1' and btb_target_pc=x"80008000" report "Same-edge accepted hit lost its way" severity failure;
+        btb_fetch_pc<=x"800003D0";wait for 1 ns;
+        assert btb_hit='0' report "Same-edge accepted hit did not redirect replacement" severity failure;
+        btb_fetch_pc<=x"800005D0";wait for 1 ns;
+        assert btb_hit='1' and btb_target_pc=x"8000A000" report "New retirement target lost" severity failure;
 
         -- 2. Test RAS Push and Pop
         ras_push_val  <= '1';
