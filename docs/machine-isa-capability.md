@@ -34,7 +34,7 @@ addresses similarly become illegal before rename or at actual execution.
 
 With the opt-in generic, decode distinguishes integer architectural indexes
 0–31 from floating indexes 32–63. Even f0 is a real destination, unlike x0.
-The subset supports FADD.S, FSUB.S, FMUL.S, FDIV.S, FSQRT.S, FCVT.W.S, FCVT.S.W, FCVT.WU.S, FCVT.S.WU with signed and unsigned
+The subset supports FADD.S, FSUB.S, FMUL.S, FDIV.S, FSQRT.S, FMADD.S, FMSUB.S, FNMSUB.S, FNMADD.S, FCVT.W.S, FCVT.S.W, FCVT.WU.S, FCVT.S.WU with signed and unsigned
 word operands, FEQ.S, FLT.S, FLE.S, FMIN.S, FMAX.S, FSGNJ.S, FSGNJN.S, FSGNJX.S, FMV.X.W, FMV.W.X, FCLASS.S, FLW and FSW. All other F encodings
 remain illegal. FP and CSR work is serialized at the relevant dispatch
 boundaries: committed FS and frm are consulted before execution, static
@@ -45,9 +45,7 @@ The experimental CSR bank implements fflags, frm and fcsr aliases. FP
 arithmetic status is associated with the matching reorder-buffer entry and
 accrues only at successful retirement; an FP load marks FS dirty only when
 its floating destination retires, and an FP store does not itself change FS.
-No incomplete F capability bit is enabled. Remaining operations include
-fused operations; complete F and IEEE-754 conformance
-remain unverified.
+No incomplete F capability bit is enabled. Full F and IEEE-754 conformance, timing and area remain unverified, so F remains unadvertised.
 
 ## Reference emulator
 
@@ -308,3 +306,37 @@ than implementing a restoring root. The native 270 controls include
 five rounding modes across 54 inputs; physical retirement exercises
 dynamic RDN, static RUP, exact roots, signed zero and invalid negative
 inputs. Timing and area of the combinational datapath are not established.
+
+## Exact single-round fused binary32 arithmetic
+
+Finite binary32 values are signed integers in units of 2^-149. A normal
+significand has 24 bits, shifted by the biased exponent minus one;
+subnormal significands use shift zero. The exact product therefore has at
+most 554 bits in units of 2^-298, while the addend in those same units has
+at most 426 bits. A 556-bit unsigned magnitude accumulator with explicit
+sign handles their addition or cancellation without dropping any bits.
+
+The four R4 instructions select product and addend signs before the
+sum. A zero times infinity is invalid even with a quiet NaN addend;
+signaling NaNs and opposing infinite contributions raise NV. A finite
+exact cancellation yields negative zero only under RDN unless both
+effective inputs are zeros of the same sign. For nonzero magnitude with
+leading bit L, the unbiased exponent is L−298. Normal results retain
+24 significand bits, while tiny results round directly at bit 149,
+the 2^-149 subnormal unit. Guard and sticky bits below the retained
+integer select the neighbor once, including carries, directed overflow
+and tininess after rounding. No intermediate product rounding occurs.
+
+This implementation favors a transparent exact reference datapath over
+area or critical-path claims. The 640 literal controls (32 triples,
+four sign variants and five rounding modes) are independently validated
+using exact rational arithmetic in the standard make check. The R4
+decoder uses three distinct floating register operands, rejects nonzero
+format and reserved modes, and resolves dynamic mode at dispatch through
+the existing committed frm/FS machinery. The RAT carries source three,
+including same-cycle forwarding and CDB readiness; the eleventh PRF port
+uses the same bypass rule. The physical BRAM program distinguishes fused
+from separate multiplication/addition using
+(1+2^-23)(1−2^-23)−1 = −2^-46 exactly. It also checks each sign variant,
+an actual third-source dependency and unchanged MISA. This is not a
+complete F conformance, silicon timing, or full throughput claim.

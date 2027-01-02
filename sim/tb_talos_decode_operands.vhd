@@ -49,12 +49,12 @@ begin
             end if;
         end procedure;
         procedure check_fp(word : std_logic_vector(31 downto 0); op : fpu_op_t;
-                           a,b,rd : natural; dest : std_logic; rm : std_logic_vector(2 downto 0)) is
+                           a,b,rd : natural; dest : std_logic; rm : std_logic_vector(2 downto 0); c : natural := 0) is
         begin
             instr<=word; wait for 2 ns;
             assert packet.illegal_op='1' and fp_packet.illegal_op='0' and fp_packet.fu_type=FU_FPU and
                    fp_packet.fpu_op=op and unsigned(fp_packet.rs1_arch)=a and
-                   unsigned(fp_packet.rs2_arch)=b and unsigned(fp_packet.rs3_arch)=0 and
+                   unsigned(fp_packet.rs2_arch)=b and unsigned(fp_packet.rs3_arch)=c and
                    unsigned(fp_packet.rd_arch)=rd and fp_packet.has_dest=dest and fp_packet.fp_rm=rm
                 report "FP architectural operand roles or rounding mismatch" severity failure;
         end procedure;
@@ -153,6 +153,16 @@ begin
         check_fp_illegal(x"58100153");
         check_fp_illegal(x"58005153");
         check_fp_illegal(x"58006153");
+        check_fp(x"1820F043",FPU_FMADD,33,34,32,'1',"111",35);
+        check_fp(x"1820F047",FPU_FMSUB,33,34,32,'1',"111",35);
+        check_fp(x"1820F04B",FPU_FNMSUB,33,34,32,'1',"111",35);
+        check_fp(x"1820F04F",FPU_FNMADD,33,34,32,'1',"111",35);
+        check_fp(x"000001C3",FPU_FMADD,32,32,35,'1',"000",32);
+        check_fp_illegal(x"1820D043");
+        check_fp_illegal(x"1820E043");
+        check_fp_illegal(x"1A208043");
+        check_fp_illegal(x"1C208043");
+        check_fp_illegal(x"1E208043");
         instr<=x"0020A187"; wait for 2 ns;
         assert packet.illegal_op='1' and fp_packet.illegal_op='0' and fp_packet.fp_mem='1' and
                fp_packet.fu_type=FU_MEM and fp_packet.mem_op=MEM_LW and

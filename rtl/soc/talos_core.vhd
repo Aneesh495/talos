@@ -150,6 +150,7 @@ architecture rtl of talos_core is
     signal prf_rdata7         : std_logic_vector(XLEN-1 downto 0);
     signal prf_rdata8         : std_logic_vector(XLEN-1 downto 0);
     signal prf_rdata9         : std_logic_vector(XLEN-1 downto 0);
+    signal prf_rdata10        : std_logic_vector(XLEN-1 downto 0);
     signal divider_busy       : std_logic;
     signal mul_request        : std_logic;
     signal div_request        : std_logic;
@@ -615,6 +616,8 @@ begin
             rdata8  => prf_rdata8,
             raddr9  => rs_fpu_iss_pkt.rs2_phys,
             rdata9  => prf_rdata9,
+            raddr10 => rs_fpu_iss_pkt.rs3_phys,
+            rdata10 => prf_rdata10,
             cdb_valid  => prf_cdb_valid,
             cdb_tags   => prf_cdb_tags,
             cdb_values => prf_cdb_values
@@ -708,7 +711,7 @@ begin
             fpu_op      => rs_fpu_iss_pkt.fpu_op,
             src1        => prf_rdata8,
             src2        => prf_rdata9,
-            src3        => (others => '0'),
+            src3        => prf_rdata10,
             rm          => rs_fpu_iss_pkt.fp_rm,
             rob_idx_in  => rs_fpu_iss_pkt.rob_idx,
             rd_phys_in  => rs_fpu_iss_pkt.rd_phys,
