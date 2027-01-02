@@ -88,7 +88,10 @@ begin
     end process;
 
     alloc_tag0 <= std_logic_vector(to_unsigned(cand_tag0, TAG_BITS));
-    alloc_tag1 <= std_logic_vector(to_unsigned(cand_tag1, TAG_BITS));
+    -- Pack grants by demand, not lane index. A sole lane-one request
+    -- uses the first available register just as a lane-zero request does.
+    alloc_tag1 <= std_logic_vector(to_unsigned(cand_tag1, TAG_BITS)) when alloc_req0 = '1' else
+                  std_logic_vector(to_unsigned(cand_tag0, TAG_BITS));
 
     -- Ready if requested slots can be satisfied
     process(alloc_req0, alloc_req1, found0, found1)
@@ -110,7 +113,9 @@ begin
             free_mask_reg <= (63 downto 32 => '1', 31 downto 0 => '0');
         elsif rising_edge(clk) then
             if restore_valid = '1' then
-                free_mask_reg <= restore_mask;
+                mask_next := restore_mask;
+                mask_next(0) := '0';
+                free_mask_reg <= mask_next;
             else
                 mask_next := free_mask_reg;
 
@@ -124,12 +129,19 @@ begin
                 end if;
 
                 -- 2. Allocate registers consumed at rename
-                if alloc_req0 = '1' and found0 then
-                    mask_next(cand_tag0) := '0';
-                end if;
-
-                if alloc_req1 = '1' and found1 then
-                    mask_next(cand_tag1) := '0';
+                -- All requested grants are consumed together, or none are.
+                -- Retirement frees are visible to allocation on the next cycle.
+                if alloc_ready = '1' then
+                    if alloc_req0 = '1' then
+                        mask_next(cand_tag0) := '0';
+                    end if;
+                    if alloc_req1 = '1' then
+                        if alloc_req0 = '1' then
+                            mask_next(cand_tag1) := '0';
+                        else
+                            mask_next(cand_tag0) := '0';
+                        end if;
+                    end if;
                 end if;
 
                 free_mask_reg <= mask_next;
