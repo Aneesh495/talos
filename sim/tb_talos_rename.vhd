@@ -28,6 +28,7 @@ architecture sim of tb_talos_rename is
     signal rename_ready  : std_logic;
     signal cdb_bus       : cdb_bus_t := (others => CDB_ENTRY_ZERO);
     signal rename_bundle : rename_bundle_t;
+    signal rename_rollback, rename_precise : std_logic := '0';
     signal retire_valid, retire_branch : std_logic := '0';
     signal retire_arch : std_logic_vector(ARCH_REG_BITS-1 downto 0) := (others => '0');
     signal retire_phys, retire_old : std_logic_vector(PHYS_REG_BITS-1 downto 0) := (others => '0');
@@ -74,8 +75,9 @@ begin
             current_ghr       => (others => '0'),
             current_tos       => (others => '0'),
             cdb_bus           => cdb_bus,
-            rollback_valid    => '0',
+            rollback_valid    => rename_rollback,
             rollback_id       => (others => '0'),
+            retire_recovery_mode => rename_precise,
             commit_val0       => retire_valid,
             commit_rd_arch0   => retire_arch,
             commit_rd_phys0   => retire_phys,
@@ -561,6 +563,59 @@ begin
         for k in wide_prf_read'range loop
             verify(wide_prf_read(k) = x"00000000", "Expanded register file clears on reset");
         end loop;
+
+        -- Inject an upper-bank index at the actual rename interface without
+        -- enabling any FP instruction in the architectural decoder.
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        rst_n <= '0';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        rst_n <= '1';
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rd_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        decode_bundle(1).valid <= '1';
+        decode_bundle(1).has_dest <= '1';
+        decode_bundle(1).rd_arch <= std_logic_vector(to_unsigned(1,ARCH_REG_BITS));
+        decode_bundle(1).rs1_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(unsigned(rename_bundle(0).rd_phys)=64 and unsigned(rename_bundle(0).old_rd_phys)=32 and
+            unsigned(rename_bundle(1).rd_phys)=65 and unsigned(rename_bundle(1).rs1_phys)=64,
+            "Reserved f0 index renames independently from x0 and forwards to the next lane");
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        retire_valid <= '1';
+        retire_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        retire_phys <= std_logic_vector(to_unsigned(64,PHYS_REG_BITS));
+        retire_old <= std_logic_vector(to_unsigned(32,PHYS_REG_BITS));
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        retire_valid <= '0';
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rd_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(unsigned(rename_bundle(0).rd_phys)=32 and unsigned(rename_bundle(0).old_rd_phys)=64,
+            "Retired upper-slot mapping permits reuse of its previous physical tag");
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        rename_precise <= '1';
+        rename_rollback <= '1';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        rename_rollback <= '0';
+        rename_precise <= '0';
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rd_arch <= std_logic_vector(to_unsigned(2,ARCH_REG_BITS));
+        decode_bundle(0).rs1_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        decode_bundle(0).rs2_arch <= (others=>'0');
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(unsigned(rename_bundle(0).rs1_phys)=64 and rename_bundle(0).rs1_ready='1' and
+            unsigned(rename_bundle(0).rs2_phys)=0 and rename_bundle(0).rs2_ready='1' and
+            unsigned(rename_bundle(0).rd_phys)=32 and unsigned(rename_bundle(0).old_rd_phys)=2,
+            "Precise recovery preserves the committed upper mapping and reclaims only uncommitted tags");
 
         report "Integrated rename admission failures: " & natural'image(errors);
         assert errors = 0 report "Free-list admission controls failed" severity failure;
