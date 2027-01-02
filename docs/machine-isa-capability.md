@@ -35,7 +35,7 @@ addresses similarly become illegal before rename or at actual execution.
 With the opt-in generic, decode distinguishes integer architectural indexes
 0–31 from floating indexes 32–63. Even f0 is a real destination, unlike x0.
 The subset supports FADD.S, FSUB.S, FMUL.S, FCVT.W.S, FCVT.S.W with signed
-integer operands, FEQ.S, FLT.S, FLE.S, FMIN.S, FMAX.S, FLW and FSW. All other F encodings
+integer operands, FEQ.S, FLT.S, FLE.S, FMIN.S, FMAX.S, FSGNJ.S, FSGNJN.S, FSGNJX.S, FMV.X.W, FMV.W.X, FCLASS.S, FLW and FSW. All other F encodings
 remain illegal. FP and CSR work is serialized at the relevant dispatch
 boundaries: committed FS and frm are consulted before execution, static
 rounding modes 0–4 are accepted, dynamic mode uses committed frm, and
@@ -230,3 +230,21 @@ F claim, timing closure or silicon frequency claim follows from these tests.
 ## Scalar minimum and maximum
 
 The opt-in FMIN.S/FMAX.S path selects the exact binary32 operand without rounding. Signed zero is ordered with -0 below +0 for selection (distinct from FEQ's equality semantics). With one NaN, return the numeric operand; with two, return canonical quiet NaN. A signaling NaN raises NV regardless of the selected result; quiet NaNs alone do not. The directed controls compare independently decoded binary32 values and raw expected encodings, including swapped operand order, zeros, subnormals, infinities and NaN payloads. The physical boot program checks the selected register bits and accrued NV while preserving previous NX. Reserved funct3 values remain illegal, and the default core rejects both operations.
+ 
+The sign-injection operations preserve bits 30:0 of the first source, even
+for a signaling NaN, and derive bit 31 from the second sign, its inverse,
+or XOR of both signs. RV32 raw moves preserve every bit across distinct
+integer and floating-point registers; writing x0 has no destination, while
+f0 is an ordinary writable register. Classification produces exactly one
+of the ten RISC-V binary32 class bits: negative infinity, normal,
+subnormal, zero; positive zero, subnormal, normal, infinity; signaling
+and quiet NaN. No rounding or exception flags are produced by these
+operations, including classification and movement of signaling NaNs.
+The native test vectors include the exponent and fraction boundaries
+and both signs, with deliberately irrelevant rounding fields. The
+physical BRAM program clears NV while retaining NX, moves a signaling
+NaN across register banks, exercises all sign selectors, then classifies
+quiet/signaling NaNs and reads back unchanged NX. Reserved selectors and
+nonzero unary rs2 fields are rejected. These are subset guarantees, not
+a claim of complete F support.
+
