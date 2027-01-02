@@ -358,6 +358,13 @@ begin
                                 pkt.rs1_arch := '0' & rs1;
                                 pkt.rs2_arch := (others=>'0');
                                 if rs2/="00000" then pkt.illegal_op := '1'; end if;
+                            when "0010100" =>
+                                pkt.fp_rm := "000"; -- funct3 selects min/max, not a rounding mode
+                                case funct3 is
+                                    when "000" => pkt.fpu_op := FPU_FMIN;
+                                    when "001" => pkt.fpu_op := FPU_FMAX;
+                                    when others => pkt.illegal_op := '1';
+                                end case;
                             when "1010000" =>
                                 pkt.rd_arch := '0' & rd;
                                 pkt.has_dest := bool_to_sl(rd/="00000");
@@ -371,7 +378,7 @@ begin
                             when others =>
                                 pkt.illegal_op := '1';
                         end case;
-                        if funct7/="1010000" and funct3/="111" and unsigned(funct3)>4 then
+                        if funct7/="1010000" and funct7/="0010100" and funct3/="111" and unsigned(funct3)>4 then
                             pkt.illegal_op := '1';
                         end if;
                     end if;

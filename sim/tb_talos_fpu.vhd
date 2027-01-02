@@ -720,6 +720,97 @@ begin
                 " comparison checks failed" severity failure;
         report "FP comparison checks passed: " & integer'image(conversion_cases);
 
+        -- Min/max selection uses the IEEE numeric ordering, with signed zero,
+        -- a single numeric operand in a NaN pair, and signaling-NaN invalid.
+        conversion_cases := 0;
+        conversion_failures := 0;
+        check_signed_cvt(x"00000000", RM_RNE, x"80000000", "00000", x"80000000", FPU_FMIN);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000000", "00000", x"80000000", FPU_FMAX);
+        check_signed_cvt(x"80000000", RM_RNE, x"80000000", "00000", x"00000000", FPU_FMIN);
+        check_signed_cvt(x"80000000", RM_RNE, x"00000000", "00000", x"00000000", FPU_FMAX);
+        check_signed_cvt(x"80000000", RM_RNE, x"80000000", "00000", x"80000000", FPU_FMIN);
+        check_signed_cvt(x"80000000", RM_RNE, x"80000000", "00000", x"80000000", FPU_FMAX);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000000", "00000", x"00000000", FPU_FMIN);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000000", "00000", x"00000000", FPU_FMAX);
+        check_signed_cvt(x"3F800000", RM_RNE, x"3F800000", "00000", x"40000000", FPU_FMIN);
+        check_signed_cvt(x"3F800000", RM_RNE, x"40000000", "00000", x"40000000", FPU_FMAX);
+        check_signed_cvt(x"40000000", RM_RNE, x"3F800000", "00000", x"3F800000", FPU_FMIN);
+        check_signed_cvt(x"40000000", RM_RNE, x"40000000", "00000", x"3F800000", FPU_FMAX);
+        check_signed_cvt(x"BF800000", RM_RNE, x"C0000000", "00000", x"C0000000", FPU_FMIN);
+        check_signed_cvt(x"BF800000", RM_RNE, x"BF800000", "00000", x"C0000000", FPU_FMAX);
+        check_signed_cvt(x"C0000000", RM_RNE, x"C0000000", "00000", x"BF800000", FPU_FMIN);
+        check_signed_cvt(x"C0000000", RM_RNE, x"BF800000", "00000", x"BF800000", FPU_FMAX);
+        check_signed_cvt(x"BF800000", RM_RNE, x"BF800000", "00000", x"3F800000", FPU_FMIN);
+        check_signed_cvt(x"BF800000", RM_RNE, x"3F800000", "00000", x"3F800000", FPU_FMAX);
+        check_signed_cvt(x"3F800000", RM_RNE, x"BF800000", "00000", x"BF800000", FPU_FMIN);
+        check_signed_cvt(x"3F800000", RM_RNE, x"3F800000", "00000", x"BF800000", FPU_FMAX);
+        check_signed_cvt(x"7F800000", RM_RNE, x"7F7FFFFF", "00000", x"7F7FFFFF", FPU_FMIN);
+        check_signed_cvt(x"7F800000", RM_RNE, x"7F800000", "00000", x"7F7FFFFF", FPU_FMAX);
+        check_signed_cvt(x"7F7FFFFF", RM_RNE, x"7F7FFFFF", "00000", x"7F800000", FPU_FMIN);
+        check_signed_cvt(x"7F7FFFFF", RM_RNE, x"7F800000", "00000", x"7F800000", FPU_FMAX);
+        check_signed_cvt(x"FF800000", RM_RNE, x"FF800000", "00000", x"FF7FFFFF", FPU_FMIN);
+        check_signed_cvt(x"FF800000", RM_RNE, x"FF7FFFFF", "00000", x"FF7FFFFF", FPU_FMAX);
+        check_signed_cvt(x"FF7FFFFF", RM_RNE, x"FF800000", "00000", x"FF800000", FPU_FMIN);
+        check_signed_cvt(x"FF7FFFFF", RM_RNE, x"FF7FFFFF", "00000", x"FF800000", FPU_FMAX);
+        check_signed_cvt(x"7F800000", RM_RNE, x"FF800000", "00000", x"FF800000", FPU_FMIN);
+        check_signed_cvt(x"7F800000", RM_RNE, x"7F800000", "00000", x"FF800000", FPU_FMAX);
+        check_signed_cvt(x"FF800000", RM_RNE, x"FF800000", "00000", x"7F800000", FPU_FMIN);
+        check_signed_cvt(x"FF800000", RM_RNE, x"7F800000", "00000", x"7F800000", FPU_FMAX);
+        check_signed_cvt(x"00000001", RM_RNE, x"80000001", "00000", x"80000001", FPU_FMIN);
+        check_signed_cvt(x"00000001", RM_RNE, x"00000001", "00000", x"80000001", FPU_FMAX);
+        check_signed_cvt(x"80000001", RM_RNE, x"80000001", "00000", x"00000001", FPU_FMIN);
+        check_signed_cvt(x"80000001", RM_RNE, x"00000001", "00000", x"00000001", FPU_FMAX);
+        check_signed_cvt(x"00000001", RM_RNE, x"00000000", "00000", x"00000000", FPU_FMIN);
+        check_signed_cvt(x"00000001", RM_RNE, x"00000001", "00000", x"00000000", FPU_FMAX);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000000", "00000", x"00000001", FPU_FMIN);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000001", "00000", x"00000001", FPU_FMAX);
+        check_signed_cvt(x"80000001", RM_RNE, x"80000001", "00000", x"80000000", FPU_FMIN);
+        check_signed_cvt(x"80000001", RM_RNE, x"80000000", "00000", x"80000000", FPU_FMAX);
+        check_signed_cvt(x"80000000", RM_RNE, x"80000001", "00000", x"80000001", FPU_FMIN);
+        check_signed_cvt(x"80000000", RM_RNE, x"80000000", "00000", x"80000001", FPU_FMAX);
+        check_signed_cvt(x"007FFFFF", RM_RNE, x"007FFFFF", "00000", x"00800000", FPU_FMIN);
+        check_signed_cvt(x"007FFFFF", RM_RNE, x"00800000", "00000", x"00800000", FPU_FMAX);
+        check_signed_cvt(x"00800000", RM_RNE, x"007FFFFF", "00000", x"007FFFFF", FPU_FMIN);
+        check_signed_cvt(x"00800000", RM_RNE, x"00800000", "00000", x"007FFFFF", FPU_FMAX);
+        check_signed_cvt(x"807FFFFF", RM_RNE, x"80800000", "00000", x"80800000", FPU_FMIN);
+        check_signed_cvt(x"807FFFFF", RM_RNE, x"807FFFFF", "00000", x"80800000", FPU_FMAX);
+        check_signed_cvt(x"80800000", RM_RNE, x"80800000", "00000", x"807FFFFF", FPU_FMIN);
+        check_signed_cvt(x"80800000", RM_RNE, x"807FFFFF", "00000", x"807FFFFF", FPU_FMAX);
+        check_signed_cvt(x"7FC12345", RM_RNE, x"3F800000", "00000", x"3F800000", FPU_FMIN);
+        check_signed_cvt(x"7FC12345", RM_RNE, x"3F800000", "00000", x"3F800000", FPU_FMAX);
+        check_signed_cvt(x"3F800000", RM_RNE, x"3F800000", "00000", x"7FC12345", FPU_FMIN);
+        check_signed_cvt(x"3F800000", RM_RNE, x"3F800000", "00000", x"7FC12345", FPU_FMAX);
+        check_signed_cvt(x"7F800001", RM_RNE, x"BF800000", "10000", x"BF800000", FPU_FMIN);
+        check_signed_cvt(x"7F800001", RM_RNE, x"BF800000", "10000", x"BF800000", FPU_FMAX);
+        check_signed_cvt(x"BF800000", RM_RNE, x"BF800000", "10000", x"7F800001", FPU_FMIN);
+        check_signed_cvt(x"BF800000", RM_RNE, x"BF800000", "10000", x"7F800001", FPU_FMAX);
+        check_signed_cvt(x"FF800001", RM_RNE, x"00000000", "10000", x"00000000", FPU_FMIN);
+        check_signed_cvt(x"FF800001", RM_RNE, x"00000000", "10000", x"00000000", FPU_FMAX);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000000", "10000", x"FF800001", FPU_FMIN);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000000", "10000", x"FF800001", FPU_FMAX);
+        check_signed_cvt(x"7FC00000", RM_RNE, x"7FC00000", "00000", x"FFC12345", FPU_FMIN);
+        check_signed_cvt(x"7FC00000", RM_RNE, x"7FC00000", "00000", x"FFC12345", FPU_FMAX);
+        check_signed_cvt(x"FFC12345", RM_RNE, x"7FC00000", "00000", x"7FC00000", FPU_FMIN);
+        check_signed_cvt(x"FFC12345", RM_RNE, x"7FC00000", "00000", x"7FC00000", FPU_FMAX);
+        check_signed_cvt(x"7FC00000", RM_RNE, x"7FC00000", "10000", x"7F800001", FPU_FMIN);
+        check_signed_cvt(x"7FC00000", RM_RNE, x"7FC00000", "10000", x"7F800001", FPU_FMAX);
+        check_signed_cvt(x"7F800001", RM_RNE, x"7FC00000", "10000", x"7FC00000", FPU_FMIN);
+        check_signed_cvt(x"7F800001", RM_RNE, x"7FC00000", "10000", x"7FC00000", FPU_FMAX);
+        check_signed_cvt(x"FF800001", RM_RNE, x"7FC00000", "10000", x"7F800001", FPU_FMIN);
+        check_signed_cvt(x"FF800001", RM_RNE, x"7FC00000", "10000", x"7F800001", FPU_FMAX);
+        check_signed_cvt(x"7F800001", RM_RNE, x"7FC00000", "10000", x"FF800001", FPU_FMIN);
+        check_signed_cvt(x"7F800001", RM_RNE, x"7FC00000", "10000", x"FF800001", FPU_FMAX);
+        check_signed_cvt(x"3F800001", RM_RNE, x"3F800000", "00000", x"3F800000", FPU_FMIN);
+        check_signed_cvt(x"3F800001", RM_RNE, x"3F800001", "00000", x"3F800000", FPU_FMAX);
+        check_signed_cvt(x"3F800000", RM_RNE, x"3F800000", "00000", x"3F800001", FPU_FMIN);
+        check_signed_cvt(x"3F800000", RM_RNE, x"3F800001", "00000", x"3F800001", FPU_FMAX);
+        check_signed_cvt(x"5FFFFFF0", RM_RNE, x"5FFFFFF0", "00000", x"5FFFFFF0", FPU_FMIN);
+        check_signed_cvt(x"5FFFFFF0", RM_RNE, x"5FFFFFF0", "00000", x"5FFFFFF0", FPU_FMAX);
+        assert conversion_failures = 0
+            report integer'image(conversion_failures) & " of " & integer'image(conversion_cases) &
+                " min/max checks failed" severity failure;
+        report "FP min/max checks passed: " & integer'image(conversion_cases);
+
         -- Different arithmetic paths can be used on consecutive cycles.
         issue_tagged(FPU_ADD, x"3FC00000", x"40200000", 3, 17);
         expect_response("tagged add", x"40800000", 3, 17);
@@ -727,6 +818,13 @@ begin
         expect_response("tagged multiply", x"40C00000", 8, 21);
         issue_tagged(FPU_FEQ, x"3F800000", x"3F800000", 10, 25);
         expect_response("tagged compare", x"00000001", 10, 25);
+
+        issue_tagged(FPU_FMIN, x"80000000", x"00000000", 18, 34);
+        expect_response("tagged minimum", x"80000000", 18, 34);
+        issue_tagged(FPU_FMAX, x"7FC00000", x"40000000", 19, 35);
+        expect_response("tagged maximum", x"40000000", 19, 35);
+        issue_tagged(FPU_FMIN, x"40000000", x"3F800000", 20, 36, '1');
+        expect_killed("flushed minimum");
 
         -- Valid ingress during a flush is killed even though the flush is
         -- deasserted before the following clock edge.
