@@ -16,7 +16,7 @@ architecture sim of tb_talos_integer_illegal is
     signal rom_m, uart_m, timer_m : axil_m2s_t;
     signal rom_s : axil_s2m_t;
     signal done : boolean := false;
-    signal illegal_faults : natural := 0;
+    signal illegal_faults, retired_traps : natural := 0;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
     -- Illegal immediate/register funct7 and JALR funct3 encodings
@@ -110,7 +110,10 @@ begin
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
         for i in 0 to 3200 loop exit when done; tick; end loop;
         assert done report "Physical core did not retire illegal-encoding handlers and resumed control flow" severity failure;
-        assert illegal_faults=4 report "Expected exactly four illegal-encoding CDB exceptions" severity failure;
+        assert retired_traps=4 report "Expected exactly four architectural illegal-instruction traps" severity failure;
+        assert illegal_faults>=4 report "Missing illegal-encoding exception receipts" severity failure;
+        report "Physical illegal receipts=" & integer'image(illegal_faults) &
+            " retired traps=" & integer'image(retired_traps);
         for i in 0 to 10 loop tick; end loop;
         report "[PASS] tb_talos_integer_illegal four precise reserved integer encodings, preserved destination and legal controls";
         stop;
@@ -118,12 +121,21 @@ begin
     process
         alias recovered is << signal .tb_talos_integer_illegal.cpu.br_mispred_val : std_logic >>;
         alias target is << signal .tb_talos_integer_illegal.cpu.br_mispred_pc : std_logic_vector(31 downto 0) >>;
+        alias trap_redirect is << signal .tb_talos_integer_illegal.cpu.trap_redir_val : std_logic >>;
+        alias trap_target is << signal .tb_talos_integer_illegal.cpu.trap_redir_pc : std_logic_vector(31 downto 0) >>;
+        alias resolved is << signal .tb_talos_integer_illegal.cpu.br_resolved : std_logic >>;
+        alias branch_packet is << signal .tb_talos_integer_illegal.cpu.rs_alu_iss_pkt0 : rename_pkt_t >>;
     begin
         wait until rising_edge(clk);
         if core_rst='1' then
             assert not (recovered='1' and target(1 downto 0)/="00")
                 report "Misaligned instruction target escaped into branch recovery" severity failure;
-            assert core_m.awvalid='0' report "Instruction alignment fixture emitted a write" severity failure;
+            assert core_m.awvalid='0' report "Integer legality fixture emitted a write" severity failure;
+            assert not (resolved='1' and branch_packet.pc=x"80000024")
+                report "Reserved JALR reached branch resolution" severity failure;
+            if trap_redirect='1' and trap_target=x"80000080" then
+                retired_traps<=retired_traps+1;
+            end if;
         end if;
     end process;
     process
