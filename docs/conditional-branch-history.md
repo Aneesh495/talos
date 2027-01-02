@@ -48,3 +48,7 @@ actual direction, and the ROB checks distinct fetch-time keys even
 when younger resolution arrives first. Separate BTB target-table
 training is still execution-qualified; no universal performance
 improvement or speculative isolation claim is made.
+
+## Retirement-qualified target updates
+
+The physical front-end enables `COMMITTED_BTB` alongside committed direction and return-stack modes. Execute recovery still computes both the encoded target and architectural next PC; the ROB preserves them separately, records a target only for resolved aligned control flow and emits a packet only at successful in-order retirement. A not-taken conditional can thus install its encoded target without caching its fall-through as the target. A fault or discarded entry cannot train the table. Both retirement lanes carry their own PC, target and call/return bits. The two-way target buffer composes same-set writes in program order, using two local set values rather than losing the older update. Standalone front-end mode retains execute training for component tests. Replacement recency is updated on writes; accepted-fetch hit recency and comprehensive speculative-state isolation remain separate scope.

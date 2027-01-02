@@ -28,12 +28,13 @@ entity talos_btb is
         is_call         : out std_logic;
         is_return       : out std_logic;
 
-        -- Update Interface (Execution / Branch Resolution)
+        -- Ordered update interface; the legacy first lane is retained for component tests.
         update_valid    : in  std_logic;
         update_pc       : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
         update_target   : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
         update_is_call  : in  std_logic;
-        update_is_return: in  std_logic
+        update_is_return: in  std_logic;
+        second_update   : in  btb_update_t := BTB_UPDATE_ZERO
     );
 end entity talos_btb;
 
@@ -95,50 +96,71 @@ begin
         end if;
     end process;
 
-    -- Update and replacement process
+    -- Update only touched sets. If both retirement lanes map to the same
+    -- set, the younger lane observes the older lane's tag and replacement
+    -- state before the set is written back once.
     process(clk, rst_n)
-        variable up_idx    : integer range 0 to SETS-1;
-        variable up_tag    : std_logic_vector(TAG_BITS-1 downto 0);
-        variable alloc_way : integer range 0 to 1;
+        variable first_idx, second_idx : integer range 0 to SETS-1;
+        variable first_set, second_set : btb_set_t;
+        variable first_lru, second_lru : std_logic;
+        procedure apply_update(variable entries : inout btb_set_t;
+                               variable replace_bit : inout std_logic;
+                               packet : btb_update_t) is
+            variable tag_value : std_logic_vector(TAG_BITS-1 downto 0);
+            variable way : integer range 0 to 1;
+        begin
+            tag_value := packet.pc(ADDR_WIDTH-1 downto ADDR_WIDTH-TAG_BITS);
+            if entries(0).valid='1' and entries(0).tag=tag_value then
+                way := 0;
+            elsif entries(1).valid='1' and entries(1).tag=tag_value then
+                way := 1;
+            elsif entries(0).valid='0' then
+                way := 0;
+            elsif entries(1).valid='0' then
+                way := 1;
+            elsif replace_bit='0' then
+                way := 0;
+            else
+                way := 1;
+            end if;
+            entries(way) := ('1',tag_value,packet.target,packet.is_call,packet.is_return);
+            if way=0 then replace_bit:='1'; else replace_bit:='0'; end if;
+        end procedure;
     begin
-        if rst_n = '0' then
+        if rst_n='0' then
             for s in 0 to SETS-1 loop
                 btb_table(s)(0).valid <= '0';
                 btb_table(s)(1).valid <= '0';
             end loop;
-            lru_bits <= (others => '0');
+            lru_bits <= (others=>'0');
         elsif rising_edge(clk) then
-            if update_valid = '1' then
-                up_idx := to_integer(unsigned(update_pc(INDEX_BITS+1 downto 2)));
-                up_tag := update_pc(ADDR_WIDTH-1 downto ADDR_WIDTH-TAG_BITS);
-
-                -- Check if entry already exists in Way 0 or Way 1
-                if btb_table(up_idx)(0).valid = '1' and btb_table(up_idx)(0).tag = up_tag then
-                    alloc_way := 0;
-                elsif btb_table(up_idx)(1).valid = '1' and btb_table(up_idx)(1).tag = up_tag then
-                    alloc_way := 1;
-                else
-                    -- Allocate according to LRU bit (0: replace way 0, 1: replace way 1)
-                    if lru_bits(up_idx) = '0' then
-                        alloc_way := 0;
+            if update_valid='1' then
+                first_idx := to_integer(unsigned(update_pc(INDEX_BITS+1 downto 2)));
+                first_set := btb_table(first_idx);
+                first_lru := lru_bits(first_idx);
+                apply_update(first_set,first_lru,
+                             (update_valid,update_pc,update_target,update_is_call,update_is_return));
+                if second_update.valid='1' then
+                    second_idx := to_integer(unsigned(second_update.pc(INDEX_BITS+1 downto 2)));
+                    if second_idx=first_idx then
+                        apply_update(first_set,first_lru,second_update);
                     else
-                        alloc_way := 1;
+                        second_set := btb_table(second_idx);
+                        second_lru := lru_bits(second_idx);
+                        apply_update(second_set,second_lru,second_update);
+                        btb_table(second_idx) <= second_set;
+                        lru_bits(second_idx) <= second_lru;
                     end if;
                 end if;
-
-                -- Write new target and metadata
-                btb_table(up_idx)(alloc_way).valid     <= '1';
-                btb_table(up_idx)(alloc_way).tag       <= up_tag;
-                btb_table(up_idx)(alloc_way).target    <= update_target;
-                btb_table(up_idx)(alloc_way).is_call   <= update_is_call;
-                btb_table(up_idx)(alloc_way).is_return <= update_is_return;
-
-                -- Toggle LRU bit
-                if alloc_way = 0 then
-                    lru_bits(up_idx) <= '1';
-                else
-                    lru_bits(up_idx) <= '0';
-                end if;
+                btb_table(first_idx) <= first_set;
+                lru_bits(first_idx) <= first_lru;
+            elsif second_update.valid='1' then
+                second_idx := to_integer(unsigned(second_update.pc(INDEX_BITS+1 downto 2)));
+                second_set := btb_table(second_idx);
+                second_lru := lru_bits(second_idx);
+                apply_update(second_set,second_lru,second_update);
+                btb_table(second_idx) <= second_set;
+                lru_bits(second_idx) <= second_lru;
             end if;
         end if;
     end process;

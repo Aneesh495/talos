@@ -31,6 +31,7 @@ entity talos_rob is
         alloc_has_dest0     : in  std_logic;
         alloc_is_store0     : in  std_logic;
         alloc_is_branch0    : in  std_logic;
+        alloc_is_jump0      : in  std_logic := '0';
         alloc_ckpt_id0      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
         alloc_ras0          : in ras_update_t := RAS_UPDATE_ZERO;
         alloc_ghr0          : in std_logic_vector(9 downto 0) := (others=>'0');
@@ -43,6 +44,7 @@ entity talos_rob is
         alloc_has_dest1     : in  std_logic;
         alloc_is_store1     : in  std_logic;
         alloc_is_branch1    : in  std_logic;
+        alloc_is_jump1      : in  std_logic := '0';
         alloc_ckpt_id1      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
         alloc_ras1          : in ras_update_t := RAS_UPDATE_ZERO;
         alloc_ghr1          : in std_logic_vector(9 downto 0) := (others=>'0');
@@ -64,6 +66,7 @@ entity talos_rob is
         branch_mispred      : in  std_logic;
         branch_actual_taken : in std_logic := '0';
         branch_target_pc    : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
+        branch_predict_target : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
         -- In-Order Retirement Interface to Free List & cRAT (Head)
         commit_val0         : out std_logic;
@@ -74,6 +77,7 @@ entity talos_rob is
         commit_is_branch0   : out std_logic;
         commit_ckpt_id0     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras0         : out ras_update_t := RAS_UPDATE_ZERO;
+        commit_btb0         : out btb_update_t := BTB_UPDATE_ZERO;
         commit_taken0       : out std_logic := '0';
         commit_pc0          : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
         commit_ghr0         : out std_logic_vector(9 downto 0) := (others=>'0');
@@ -86,6 +90,7 @@ entity talos_rob is
         commit_is_branch1   : out std_logic;
         commit_ckpt_id1     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras1         : out ras_update_t := RAS_UPDATE_ZERO;
+        commit_btb1         : out btb_update_t := BTB_UPDATE_ZERO;
         commit_taken1       : out std_logic := '0';
         commit_pc1          : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
         commit_ghr1         : out std_logic_vector(9 downto 0) := (others=>'0');
@@ -121,6 +126,9 @@ architecture rtl of talos_rob is
         has_dest     : std_logic;
         is_store     : std_logic;
         is_branch    : std_logic;
+        is_control   : std_logic;
+        target_valid : std_logic;
+        predict_target : std_logic_vector(ADDR_WIDTH-1 downto 0);
         actual_taken : std_logic;
         ckpt_id      : std_logic_vector(CKPT_ID_BITS-1 downto 0);
         ras_update   : ras_update_t;
@@ -143,6 +151,9 @@ architecture rtl of talos_rob is
         has_dest     => '0',
         is_store     => '0',
         is_branch    => '0',
+        is_control   => '0',
+        target_valid => '0',
+        predict_target => (others=>'0'),
         actual_taken => '0',
         ckpt_id      => (others => '0'),
         ras_update   => RAS_UPDATE_ZERO,
@@ -189,6 +200,7 @@ begin
             commit_idx1       <= (others => '0');
             commit_val0       <= '0';
                 commit_ras0 <= RAS_UPDATE_ZERO;
+                commit_btb0 <= BTB_UPDATE_ZERO;
                 commit_taken0 <= '0';
                 commit_pc0 <= (others=>'0');
                 commit_ghr0 <= (others=>'0');
@@ -200,6 +212,7 @@ begin
             commit_ckpt_id0   <= (others => '0');
             commit_val1       <= '0';
                 commit_ras1 <= RAS_UPDATE_ZERO;
+                commit_btb1 <= BTB_UPDATE_ZERO;
                 commit_taken1 <= '0';
                 commit_pc1 <= (others=>'0');
                 commit_ghr1 <= (others=>'0');
@@ -231,11 +244,13 @@ begin
                 count_reg   <= 0;
                 commit_val0 <= '0';
                 commit_ras0 <= RAS_UPDATE_ZERO;
+                commit_btb0 <= BTB_UPDATE_ZERO;
                 commit_taken0 <= '0';
                 commit_pc0 <= (others=>'0');
                 commit_ghr0 <= (others=>'0');
                 commit_val1 <= '0';
                 commit_ras1 <= RAS_UPDATE_ZERO;
+                commit_btb1 <= BTB_UPDATE_ZERO;
                 commit_taken1 <= '0';
                 commit_pc1 <= (others=>'0');
                 commit_ghr1 <= (others=>'0');
@@ -248,11 +263,13 @@ begin
                 cur_count   := count_reg;
                 commit_val0 <= '0';
                 commit_ras0 <= RAS_UPDATE_ZERO;
+                commit_btb0 <= BTB_UPDATE_ZERO;
                 commit_taken0 <= '0';
                 commit_pc0 <= (others=>'0');
                 commit_ghr0 <= (others=>'0');
                 commit_val1 <= '0';
                 commit_ras1 <= RAS_UPDATE_ZERO;
+                commit_btb1 <= BTB_UPDATE_ZERO;
                 commit_taken1 <= '0';
                 commit_pc1 <= (others=>'0');
                 commit_ghr1 <= (others=>'0');
@@ -290,6 +307,11 @@ begin
                         next_rob(cdb_idx).mispredicted := branch_mispred;
                         next_rob(cdb_idx).actual_taken := branch_actual_taken;
                         next_rob(cdb_idx).target_pc    := branch_target_pc;
+                        next_rob(cdb_idx).target_valid := '0';
+                        if next_rob(cdb_idx).is_control='1' and branch_predict_target(1 downto 0)="00" then
+                            next_rob(cdb_idx).target_valid := '1';
+                            next_rob(cdb_idx).predict_target := branch_predict_target;
+                        end if;
                     end if;
                 end if;
 
@@ -311,6 +333,9 @@ begin
                     next_rob(cur_tail).has_dest     := alloc_has_dest0;
                     next_rob(cur_tail).is_store     := alloc_is_store0;
                     next_rob(cur_tail).is_branch    := alloc_is_branch0;
+                    next_rob(cur_tail).is_control   := alloc_is_branch0 or alloc_is_jump0;
+                    next_rob(cur_tail).target_valid := '0';
+                    next_rob(cur_tail).predict_target := (others=>'0');
                     next_rob(cur_tail).actual_taken := '0';
                     next_rob(cur_tail).ckpt_id      := alloc_ckpt_id0;
                     next_rob(cur_tail).ras_update   := alloc_ras0;
@@ -339,6 +364,9 @@ begin
                     next_rob(cur_tail).has_dest     := alloc_has_dest1;
                     next_rob(cur_tail).is_store     := alloc_is_store1;
                     next_rob(cur_tail).is_branch    := alloc_is_branch1;
+                    next_rob(cur_tail).is_control   := alloc_is_branch1 or alloc_is_jump1;
+                    next_rob(cur_tail).target_valid := '0';
+                    next_rob(cur_tail).predict_target := (others=>'0');
                     next_rob(cur_tail).actual_taken := '0';
                     next_rob(cur_tail).ckpt_id      := alloc_ckpt_id1;
                     next_rob(cur_tail).ras_update   := alloc_ras1;
@@ -380,6 +408,9 @@ begin
                         commit_is_branch0 <= next_rob(h0).is_branch;
                         commit_ckpt_id0   <= next_rob(h0).ckpt_id;
                         commit_ras0 <= next_rob(h0).ras_update;
+                        commit_btb0 <= (next_rob(h0).target_valid,next_rob(h0).pc,
+                                        next_rob(h0).predict_target,next_rob(h0).ras_update.push,
+                                        next_rob(h0).ras_update.pop);
                         commit_taken0 <= next_rob(h0).actual_taken;
                         commit_pc0 <= next_rob(h0).pc;
                         commit_ghr0 <= next_rob(h0).pred_ghr;
@@ -399,6 +430,9 @@ begin
                         commit_is_branch0 <= next_rob(h0).is_branch;
                         commit_ckpt_id0   <= next_rob(h0).ckpt_id;
                         commit_ras0 <= next_rob(h0).ras_update;
+                        commit_btb0 <= (next_rob(h0).target_valid,next_rob(h0).pc,
+                                        next_rob(h0).predict_target,next_rob(h0).ras_update.push,
+                                        next_rob(h0).ras_update.pop);
                         commit_taken0 <= next_rob(h0).actual_taken;
                         commit_pc0 <= next_rob(h0).pc;
                         commit_ghr0 <= next_rob(h0).pred_ghr;
@@ -421,6 +455,9 @@ begin
                             commit_is_branch1 <= next_rob(h1).is_branch;
                             commit_ckpt_id1   <= next_rob(h1).ckpt_id;
                         commit_ras1 <= next_rob(h1).ras_update;
+                        commit_btb1 <= (next_rob(h1).target_valid,next_rob(h1).pc,
+                                        next_rob(h1).predict_target,next_rob(h1).ras_update.push,
+                                        next_rob(h1).ras_update.pop);
                         commit_taken1 <= next_rob(h1).actual_taken;
                         commit_pc1 <= next_rob(h1).pc;
                         commit_ghr1 <= next_rob(h1).pred_ghr;
