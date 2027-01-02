@@ -156,7 +156,11 @@ package talos_pkg is
         FPU_FMV_W_X,
         FPU_FCLASS,
         FPU_CVT_WU_S,
-        FPU_CVT_S_WU
+        FPU_CVT_S_WU,
+        FPU_FMADD,
+        FPU_FMSUB,
+        FPU_FNMSUB,
+        FPU_FNMADD
     );
 
     -- -------------------------------------------------------------------------

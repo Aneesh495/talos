@@ -65,7 +65,7 @@ architecture rtl of talos_fpu_top is
             when FPU_FEQ | FPU_FLT | FPU_FLE | FPU_CVT_W_S | FPU_CVT_S_W |
                  FPU_FMIN | FPU_FMAX | FPU_FSGNJ | FPU_FSGNJN | FPU_FSGNJX |
                  FPU_FMV_X_W | FPU_FMV_W_X | FPU_FCLASS |
-                 FPU_CVT_WU_S | FPU_CVT_S_WU | FPU_DIV | FPU_SQRT => return true;
+                 FPU_CVT_WU_S | FPU_CVT_S_WU | FPU_DIV | FPU_SQRT | FPU_FMADD | FPU_FMSUB | FPU_FNMSUB | FPU_FNMADD => return true;
             when others => return false;
         end case;
     end function;
@@ -498,6 +498,142 @@ architecture rtl of talos_fpu_top is
         result(22 downto 0) := std_logic_vector(root(22 downto 0));
     end procedure;
 
+    -- Exact fused product and addend in units of 2**-298. This wide
+    -- correctness-first datapath deliberately avoids any intermediate
+    -- product rounding; synthesis timing and area are not established.
+    procedure fused_binary32(
+        lhs, rhs, addend : in std_logic_vector(31 downto 0);
+        mode : in std_logic_vector(2 downto 0);
+        negate_product, negate_addend : in boolean;
+        variable result : out std_logic_vector(31 downto 0);
+        variable exceptions : out std_logic_vector(4 downto 0)
+    ) is
+        variable sig_a, sig_b, sig_c : unsigned(23 downto 0);
+        variable sh_a, sh_b, sh_c : integer range 0 to 253;
+        variable prod, term, magnitude : unsigned(555 downto 0);
+        variable retained : unsigned(24 downto 0);
+        variable product_negative, addend_negative, negative : boolean;
+        variable invalid_product, product_infinite : boolean;
+        variable leading, discard : integer range 0 to 555;
+        variable exponent : integer range -298 to 258;
+        variable guard_bit, sticky, inexact, increment : boolean;
+    begin
+        result := (others => '0');
+        exceptions := (others => '0');
+        product_negative := (lhs(31) /= rhs(31)) xor negate_product;
+        addend_negative := (addend(31) = '1') xor negate_addend;
+        invalid_product := (fp_is_zero(lhs) and fp_is_inf(rhs)) or
+                           (fp_is_inf(lhs) and fp_is_zero(rhs));
+        product_infinite := fp_is_inf(lhs) or fp_is_inf(rhs);
+        if mode /= RM_RNE and mode /= RM_RTZ and mode /= RM_RDN and
+           mode /= RM_RUP and mode /= RM_RMM then
+            result := FP32_CANONICAL_QNAN;
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            return;
+        end if;
+        if invalid_product or fp_is_snan(lhs) or fp_is_snan(rhs) or fp_is_snan(addend) then
+            result := FP32_CANONICAL_QNAN;
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            return;
+        elsif fp_is_nan(lhs) or fp_is_nan(rhs) or fp_is_nan(addend) then
+            result := FP32_CANONICAL_QNAN;
+            return;
+        elsif product_infinite and fp_is_inf(addend) and
+              product_negative /= addend_negative then
+            result := FP32_CANONICAL_QNAN;
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            return;
+        elsif product_infinite then
+            result(31) := bool_to_sl(product_negative);
+            result(30 downto 23) := x"FF";
+            return;
+        elsif fp_is_inf(addend) then
+            result(31) := bool_to_sl(addend_negative);
+            result(30 downto 23) := x"FF";
+            return;
+        end if;
+
+        sig_a := unsigned('0' & lhs(22 downto 0));
+        sig_b := unsigned('0' & rhs(22 downto 0));
+        sig_c := unsigned('0' & addend(22 downto 0));
+        sh_a := 0; sh_b := 0; sh_c := 0;
+        if lhs(30 downto 23) /= x"00" then
+            sig_a(23) := '1'; sh_a := to_integer(unsigned(lhs(30 downto 23))) - 1;
+        end if;
+        if rhs(30 downto 23) /= x"00" then
+            sig_b(23) := '1'; sh_b := to_integer(unsigned(rhs(30 downto 23))) - 1;
+        end if;
+        if addend(30 downto 23) /= x"00" then
+            sig_c(23) := '1'; sh_c := to_integer(unsigned(addend(30 downto 23))) - 1;
+        end if;
+        prod := shift_left(resize(sig_a * sig_b, prod'length), sh_a + sh_b);
+        term := shift_left(resize(sig_c, term'length), sh_c + 149);
+        if product_negative = addend_negative then
+            magnitude := prod + term;
+            negative := product_negative;
+        elsif prod > term then
+            magnitude := prod - term;
+            negative := product_negative;
+        elsif term > prod then
+            magnitude := term - prod;
+            negative := addend_negative;
+        else
+            magnitude := (others => '0');
+            negative := mode = RM_RDN;
+        end if;
+        result(31) := bool_to_sl(negative);
+        if magnitude = 0 then return; end if;
+
+        leading := 0;
+        for i in magnitude'range loop
+            if magnitude(i) = '1' then leading := i; exit; end if;
+        end loop;
+        exponent := leading - 298;
+        if exponent <= 127 then
+            if exponent >= -126 then discard := leading - 23;
+            else discard := 149; end if;
+            retained := resize(shift_right(magnitude, discard), retained'length);
+            guard_bit := magnitude(discard-1) = '1';
+            sticky := false;
+            for i in magnitude'range loop
+                if i < discard-1 and magnitude(i) = '1' then sticky := true; end if;
+            end loop;
+            inexact := guard_bit or sticky;
+            increment := false;
+            case mode is
+                when RM_RNE => increment := guard_bit and (sticky or retained(0) = '1');
+                when RM_RMM => increment := guard_bit;
+                when RM_RDN => increment := negative and inexact;
+                when RM_RUP => increment := not negative and inexact;
+                when others => null;
+            end case;
+            if increment then retained := retained + 1; end if;
+            if exponent >= -126 and retained(24) = '1' then
+                retained := shift_right(retained, 1); exponent := exponent + 1;
+            end if;
+            if exponent <= 127 then
+                if exponent >= -126 then
+                    result(30 downto 23) := std_logic_vector(to_unsigned(exponent+127,8));
+                elsif retained(23) = '1' then
+                    result(30 downto 23) := x"01";
+                elsif inexact then
+                    exceptions(FP_FLAG_UF_BIT) := '1';
+                end if;
+                result(22 downto 0) := std_logic_vector(retained(22 downto 0));
+                if inexact then exceptions(FP_FLAG_NX_BIT) := '1'; end if;
+                return;
+            end if;
+        end if;
+        exceptions(FP_FLAG_OF_BIT) := '1';
+        exceptions(FP_FLAG_NX_BIT) := '1';
+        if mode = RM_RNE or mode = RM_RMM or (mode = RM_RUP and not negative)
+                or (mode = RM_RDN and negative) then
+            result(30 downto 23) := x"FF";
+        else
+            result(30 downto 0) := std_logic_vector(to_unsigned(16#7F7FFFFF#,31));
+        end if;
+    end procedure;
+
 begin
 
     add_req <= req_val when flush = '0' and (fpu_op = FPU_ADD or fpu_op = FPU_SUB) else '0';
@@ -554,7 +690,11 @@ begin
                 s1_f     := src1;
                 s2_f     := src2;
 
-                if fpu_op = FPU_DIV then
+                if fpu_op = FPU_FMADD or fpu_op = FPU_FMSUB or fpu_op = FPU_FNMSUB or fpu_op = FPU_FNMADD then
+                    fused_binary32(s1_f, s2_f, src3, rm,
+                        fpu_op = FPU_FNMSUB or fpu_op = FPU_FNMADD,
+                        fpu_op = FPU_FMSUB or fpu_op = FPU_FNMADD, res, flags);
+                elsif fpu_op = FPU_DIV then
                     divide_binary32(s1_f, s2_f, rm, res, flags);
                 elsif fpu_op = FPU_SQRT then
                     sqrt_binary32(s1_f, rm, res, flags);
