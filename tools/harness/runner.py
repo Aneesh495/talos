@@ -166,7 +166,7 @@ def run_nvc_test(test, nvc, verbose=False):
     # Run simulation
     # The physical-memory fixture preloads seven independent data lines over
     # AXI, then has its own 2400-cycle retirement deadline inside simulation.
-    stop_time = "40us" if test["name"] in {"tb_talos_fpu", "tb_talos_fp_boot", "tb_talos_fp_memory_fault", "tb_talos_boot", "tb_talos_irq_boot", "tb_talos_irq_branch", "tb_talos_branch_squash", "tb_talos_irq_csr", "tb_talos_load_alignment", "tb_talos_instruction_alignment", "tb_talos_integer_illegal", "tb_talos_instruction_access_fault", "tb_talos_branch_history"} else ("30us" if test["name"] in {"tb_talos_memory", "tb_talos_fence"} else "10us")
+    stop_time = "60us" if test["name"] == "tb_talos_fpu" else "40us" if test["name"] in {"tb_talos_fp_boot", "tb_talos_fp_memory_fault", "tb_talos_boot", "tb_talos_irq_boot", "tb_talos_irq_branch", "tb_talos_branch_squash", "tb_talos_irq_csr", "tb_talos_load_alignment", "tb_talos_instruction_alignment", "tb_talos_integer_illegal", "tb_talos_instruction_access_fault", "tb_talos_branch_history"} else ("30us" if test["name"] in {"tb_talos_memory", "tb_talos_fence"} else "10us")
     cmd_r = [*nvc, "-r", f"--stop-time={stop_time}", test["name"]]
     res_r = subprocess.run(cmd_r, capture_output=True, text=True)
     elapsed_ms = (time.time() - start_time) * 1000

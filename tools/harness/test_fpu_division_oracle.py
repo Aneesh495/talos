@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate literal FDIV.S and FSQRT.S controls using rational neighboring encodings.
+"""Validate literal FDIV.S, FSQRT.S and fused controls using rational neighboring encodings.
 
 This checker is independent of the VHDL restoring quotient and normalization.
 It treats the binary32 bit patterns as an ordered set of exact rationals
@@ -107,6 +107,54 @@ def square_root(word: int, mode: str) -> tuple[int, int]:
     return lo + int(increment), NX
 
 
+
+def fused(lhs: int, rhs: int, addend: int, operation: str, mode: str) -> tuple[int, int]:
+    a, b, c = (w & 0x7FFFFFFF for w in (lhs, rhs, addend))
+    pn = ((lhs ^ rhs) >> 31) ^ int(operation in ("FNMSUB", "FNMADD"))
+    cn = (addend >> 31) ^ int(operation in ("FMSUB", "FNMADD"))
+    if (a == 0 and b == INFINITY) or (a == INFINITY and b == 0):
+        return QUIET_NAN, NV
+    if any(w > INFINITY and not (w & 0x400000) for w in (a, b, c)):
+        return QUIET_NAN, NV
+    if any(w > INFINITY for w in (a, b, c)):
+        return QUIET_NAN, 0
+    if a == INFINITY or b == INFINITY:
+        if c == INFINITY and pn != cn:
+            return QUIET_NAN, NV
+        return INFINITY | (pn << 31), 0
+    if c == INFINITY:
+        return INFINITY | (cn << 31), 0
+    exact = (-1 if pn else 1)*finite(a)*finite(b) + (-1 if cn else 1)*finite(c)
+    if exact == 0:
+        negative = pn if pn == cn else int(mode == "RDN")
+        return negative << 31, 0
+    sign = 0x80000000 if exact < 0 else 0
+    exact = abs(exact)
+    lo, hi = 0, MAX_FINITE
+    while lo < hi:
+        mid = (lo + hi + 1)//2
+        if finite(mid) <= exact:
+            lo = mid
+        else:
+            hi = mid - 1
+    lower = finite(lo)
+    if lower == exact:
+        return sign | lo, 0
+    upper = finite(lo+1) if lo < MAX_FINITE else Fraction(1 << 128)
+    outward = (mode == "RUP" and sign == 0) or (mode == "RDN" and sign != 0)
+    increment = outward
+    if mode == "RNE":
+        increment = exact - lower > upper - exact or (
+            exact - lower == upper - exact and lo % 2 == 1
+        )
+    elif mode == "RMM":
+        increment = exact - lower >= upper - exact
+    if lo == MAX_FINITE and (exact >= upper or increment):
+        return sign | (INFINITY if mode in ("RNE", "RMM") or outward else MAX_FINITE), OF | NX
+    rounded = lo + int(increment)
+    return sign | rounded, NX | (UF if rounded < 0x00800000 else 0)
+
+
 class DivisionOracleTest(unittest.TestCase):
     def test_special_values_and_boundaries(self):
         self.assertEqual(division(0x3F800000, 0, "RNE"), (INFINITY, DZ))
@@ -158,6 +206,28 @@ class DivisionOracleTest(unittest.TestCase):
                 self.assertEqual(square_root(int(a, 16), mode), (int(expected, 16), int(flags, 2)))
         self.assertEqual(len(coverage), 54)
         self.assertTrue(all(modes == set(MODES) for modes in coverage.values()))
+
+
+    def test_fused_literal_controls(self):
+        source = (Path(__file__).resolve().parents[2] / "sim" / "tb_talos_fpu.vhd").read_text()
+        pattern = re.compile(
+            r'check_signed_cvt\(x"([0-9A-F]{8})", RM_(RNE|RTZ|RDN|RUP|RMM), '
+            r'x"([0-9A-F]{8})", "([01]{5})", x"([0-9A-F]{8})", '
+            r'FPU_(FMADD|FMSUB|FNMSUB|FNMADD), x"([0-9A-F]{8})"\);'
+        )
+        controls = pattern.findall(source)
+        self.assertEqual(len(controls), 640)
+        coverage = {}
+        for a, mode, expected, flags, b, operation, c in controls:
+            key = a,b,c,operation
+            seen = coverage.setdefault(key,set())
+            self.assertNotIn(mode,seen)
+            seen.add(mode)
+            with self.subTest(a=a,b=b,c=c,op=operation,mode=mode):
+                self.assertEqual(fused(int(a,16),int(b,16),int(c,16),operation,mode),
+                                 (int(expected,16),int(flags,2)))
+        self.assertEqual(len(coverage),128)
+        self.assertTrue(all(seen == set(MODES) for seen in coverage.values()))
 
 
 if __name__ == "__main__":
