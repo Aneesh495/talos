@@ -1,9 +1,10 @@
 # Machine ISA capability and architectural isolation
 
 The architectural contract is the machine-visible state, not the list of
-available execution units. The target remains RV32IMF; current software must
-only rely on RV32IM and the implemented machine CSRs. This capability report
-is not a full RV32IM conformance certificate.
+available execution units. The target remains RV32IMF; default software must only rely on the bounded
+RV32IM and implemented machine CSRs. An experimental scalar FP subset can
+be enabled by the RTL generic `ENABLE_FP_SUBSET` (default false), but the
+full F extension is not advertised. This is not a full ISA conformance certificate.
 
 ## Fixed capability mask
 
@@ -16,9 +17,9 @@ misa = (1 << 30) | (1 << 8) | (1 << 12) = 0x40001100
 ```
 
 C=2 is absent because instruction alignment is 32 bits; F=5 is absent
-because the architectural rename state reserves independent upper mapping
-slots but FP operand selection remains disabled, and the machine CSR bank
-has no fflags, frm or fcsr. U=20 is absent because the bounded core is machine-mode only.
+because the opt-in FP subset is incomplete even though its register and
+control state now exist. U=20 is absent because the bounded core is
+machine-mode only.
 The former RTL value 0x40001124 included C and F; the C++ reference also
 included U (0x40101124). Both now return the same fixed mask. The CSR bank
 retains the supported mask when software writes, sets or clears bits;
@@ -27,22 +28,27 @@ activation by a MISA write.
 
 ## Decode and retirement boundary
 
-OP-FP, LOAD-FP and STORE-FP cannot be safely sent to the existing FPU or
-memory path: the decoder still selects the integer bank for operand fields.
-The upper mapping slots are reserved but not used by FP instructions. Decode emits the normal illegal-instruction
-token instead. The common normalization clears architectural source and
-destination fields and removes branch, memory and FP effects. The token
-retires through the precise machine exception path, without issue to the FP
-station or memory reservation station. Unsupported CSR addresses similarly
-become illegal before rename; the execution stage still checks CSR support
-and read-only restrictions defensively.
+With the default generic value, OP-FP, LOAD-FP and STORE-FP decode as
+illegal instruction tokens, with no FP or memory request. Unsupported CSR
+addresses similarly become illegal before rename or at actual execution.
 
-The existing standalone FPU hardware and its native directed tests remain
-intact. Architectural F still requires enabling the reserved FP mappings via correct
-operand classes, floating-point CSR/exception state, width and rounding
-encodings, and integrated FP retirement and memory tests before bit F can
-be advertised. This migration reserves the mapping namespace and exercises
-high physical tags on the unchanged integer ISA only.
+With the opt-in generic, decode distinguishes integer architectural indexes
+0–31 from floating indexes 32–63. Even f0 is a real destination, unlike x0.
+The subset supports FADD.S, FSUB.S, FMUL.S, FCVT.W.S, FCVT.S.W with signed
+integer operands, FEQ.S, FLT.S, FLE.S, FLW and FSW. All other F encodings
+remain illegal. FP and CSR work is serialized at the relevant dispatch
+boundaries: committed FS and frm are consulted before execution, static
+rounding modes 0–4 are accepted, dynamic mode uses committed frm, and
+unsupported modes or FS=Off become precise illegal instructions.
+
+The experimental CSR bank implements fflags, frm and fcsr aliases. FP
+arithmetic status is associated with the matching reorder-buffer entry and
+accrues only at successful retirement; an FP load marks FS dirty only when
+its floating destination retires, and an FP store does not itself change FS.
+No incomplete F capability bit is enabled. Remaining operations include
+unsigned conversions, division, square root, fused operations, sign injection,
+classification, moves and min/max; complete F and IEEE-754 conformance
+remain unverified.
 
 ## Reference emulator
 
@@ -67,8 +73,12 @@ addition to its eight integer cases; all eleven require exact exception PC,
 cause, resumed execution and preserved integer data, with no FP issue or
 data-side access. A separate decoder oracle covers FP CSR and compressed
 words. The C++ test uses independent binary programs and checks actual
-trace results, including the explicit experimental mode. CI repeats these
-tests from a detached exact committed source kit.
+trace results, including the explicit experimental mode. In the opt-in core,
+`tb_talos_fp_boot` boots real BRAM words through the ROM and AXI, verifies
+actual integer and floating register retirement, dynamic RNE/RUP, NX flags,
+FS-off and invalid dynamic-rounding traps, wrong-path suppression and
+aligned floating load/store readback. CI repeats these tests from a detached
+exact committed source kit.
 
 ## Standalone signed binary32-to-word conversion
 
@@ -93,9 +103,9 @@ The native testbench includes 39 independent encoded inputs and expected
 words/flags, including ties, subnormals, signed zero, both range limits,
 NaNs and infinities. This is a standalone single-cycle functional-unit
 contract for the five resolved static rounding modes, not architectural F
-support. Dynamic or reserved modes return invalid in this standalone unit;
-there is not yet an architectural frm resolver. The RV32IM mask and FP
-instruction decode boundary are unchanged.
+support. Dynamic or reserved modes return invalid in this standalone unit; the
+opt-in architectural dispatcher resolves dynamic frm before issue. The
+RV32IM mask and default illegal FP instruction boundary are unchanged.
 
 ## Standalone signed word-to-binary32 conversion
 
@@ -114,8 +124,8 @@ including ties at 2^24, signed extrema, rounding-induced exponent carry,
 integer bit patterns resembling NaNs, and the ignored second input.
 Expected values are derived from exact integer quotient/remainder rounding,
 with nearest-even encodings cross-checked against an independent binary32
-conversion. This improves the standalone unit only; F is still absent from
-MISA and decoded FP instructions still trap.
+conversion. These directed functional-unit tests do not certify the entire F extension;
+F remains absent from MISA and default decoded FP instructions trap.
 
 ## Standalone comparison exception semantics
 
@@ -126,8 +136,8 @@ the existing sign/magnitude ordering and treat both signed zero encodings
 as numerically equal. The native testbench exercises 29 independent
 comparison cases, including NaN position/sign, signaling versus quiet
 NaNs, signed zeros, negative ordering, subnormals and infinities.
-This does not expose an architectural floating-point CSR or enable F
-instructions in the decoder.
+These are standalone numeric controls; the separate opt-in architecture
+exercises its own FP CSR and comparison retirement path.
 
 ## Standalone binary32 multiplication
 
@@ -175,7 +185,8 @@ exact in binary64).
 The implementation is fixed-width VHDL with a 24-by-24 integer multiplier,
 bounded leading-bit scan, shift and sticky reduction. This proves neither
 timing closure nor the complete architectural F extension; the architectural
-capability remains RV32IM, and the floating-point unit is standalone.
+capability remains RV32IM; standalone numeric evidence is distinct from
+the opt-in architectural subset.
 
 ## Standalone binary32 addition and subtraction
 
@@ -213,6 +224,5 @@ exercise deep cancellation, normal/subnormal boundaries, all signed-zero
 combinations reachable through the two operations, discarded operands and
 ties, infinities/NaNs, directed overflow, plus seeded mixed exponents.
 The testbench has a larger simulated time bound for the expanded literal
-suite; it still must reach its pass marker. This remains a standalone
-functional unit; no architectural F claim, timing closure or silicon
-frequency claim follows from these tests.
+suite; it still must reach its pass marker. The table verifies the standalone functional unit; no complete architectural
+F claim, timing closure or silicon frequency claim follows from these tests.
