@@ -176,6 +176,9 @@ architecture rtl of talos_core is
 
     -- Common Data Bus (CDB)
     signal cdb_bus            : cdb_bus_t;
+    signal prf_cdb_valid      : std_logic_vector(CDB_CHANNELS-1 downto 0);
+    signal prf_cdb_tags       : std_logic_vector(CDB_CHANNELS*PHYS_REG_BITS-1 downto 0);
+    signal prf_cdb_values     : std_logic_vector(CDB_CHANNELS*XLEN-1 downto 0);
 
     -- Memory Subsystem Outputs
     signal mem_cdb_val        : std_logic;
@@ -542,6 +545,11 @@ begin
         );
 
     -- 9. Physical Register File
+    prf_completion_ports : for c in 0 to CDB_CHANNELS-1 generate
+        prf_cdb_valid(c) <= cdb_bus(c).valid;
+        prf_cdb_tags((c+1)*PHYS_REG_BITS-1 downto c*PHYS_REG_BITS) <= cdb_bus(c).phys_tag;
+        prf_cdb_values((c+1)*XLEN-1 downto c*XLEN) <= cdb_bus(c).value;
+    end generate;
     u_prf : entity work.talos_prf
         port map (
             clk     => clk,
@@ -566,7 +574,9 @@ begin
             rdata8  => prf_rdata8,
             raddr9  => rs_fpu_iss_pkt.rs2_phys,
             rdata9  => prf_rdata9,
-            cdb_bus => cdb_bus
+            cdb_valid  => prf_cdb_valid,
+            cdb_tags   => prf_cdb_tags,
+            cdb_values => prf_cdb_values
         );
 
     -- 10. ALU 0
