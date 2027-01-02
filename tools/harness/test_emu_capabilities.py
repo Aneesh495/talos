@@ -45,7 +45,8 @@ class MachineCapabilities(unittest.TestCase):
     def test_default_fp_execution_traps(self):
         # Establish an aligned handler, then try each unsupported extension
         # operation. The handler reads mcause and mepc before exiting.
-        for word in (0x002081D3, 0x0000A287, 0x0050A227, 0x003021F3):
+        for word in (0x002081D3, 0x0000A287, 0x0050A227, 0x003021F3,
+                     0x002021F3, 0x001021F3, 0x00000043, 0x00000001):
             with self.subTest(word=f"{word:08x}"):
                 words = [
                     0x800000B7, 0x04008693, 0x30569073, word, *EXIT,

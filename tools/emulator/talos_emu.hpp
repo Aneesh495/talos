@@ -30,6 +30,7 @@ public:
     void enable_tracing(bool enable, const std::string& trace_path = "");
     void set_tohost_addr(uint32_t addr) { tohost_addr_ = addr; }
     void set_verbose(bool v) { verbose_ = v; }
+    void set_experimental_fp(bool v) { experimental_fp_ = v; }
 
     // Execution Controls
     ExitStatus step();
@@ -67,7 +68,7 @@ private:
     
     // CSR Registers
     uint32_t mstatus_{0x1800}; // MPP = 3 (Machine Mode)
-    uint32_t misa_{0x40101124};   // RV32IMF
+    static constexpr uint32_t misa_ = 0x40001100; // fixed RV32IM mask
     uint32_t mie_{0};
     uint32_t mtvec_{0};
     uint32_t mepc_{0};
@@ -99,6 +100,7 @@ private:
     uint64_t fwd_count_{0};
 
     bool verbose_{false};
+    bool experimental_fp_{false};
     bool trace_enabled_{false};
     std::ofstream trace_file_;
 };

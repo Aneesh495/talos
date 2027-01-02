@@ -6,7 +6,7 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
 
 ## 1. Architectural Highlights
 
-- **Instruction Set**: RISC-V RV32IMF (User-level ISA version 20191213) plus Machine-Mode Privileged Architecture (version 20211203) as the design target; full architectural conformance remains unverified.
+- **Instruction Set**: RISC-V RV32IMF (User-level ISA version 20191213) plus Machine-Mode Privileged Architecture (version 20211203) as the design target; full architectural conformance remains unverified. The current `misa` reports RV32IM only. The 32-entry architectural integer rename map and absent FP CSR bank cannot support architectural F yet; the FP unit remains separately exercised. See [machine ISA capability](machine-isa-capability.md).
 - **Fetch Width**: Dual-instruction (64-bit) decoupled fetch with 8-entry instruction fetch queue.
 - **Branch Prediction**:
   - Combined Gshare dynamic two-level predictor (1024-entry pattern history table, 10-bit speculative and committed conditional histories); physical direction-table training is retirement-qualified.

@@ -27,7 +27,6 @@ void Emulator::reset(uint32_t start_pc) {
     regs_.fill(0);
     fpregs_.fill(0);
     mstatus_ = 0x1800; // MPP = 3
-    misa_ = 0x40101124;
     mie_ = 0;
     mtvec_ = 0;
     mepc_ = 0;
@@ -210,6 +209,20 @@ void Emulator::execute_instruction(uint32_t instr, TraceRecord& rec) {
     if (imm_j & 0x100000) imm_j |= 0xFFE00000;
 
     uint32_t next_pc = pc_ + 4;
+
+    // The default architectural path matches the advertised RV32IM mask.
+    // Retain the partial FP reference operations only as an explicit test
+    // mode; that mode still does not implement the architectural F CSR bank.
+    const bool fp_opcode = opcode == 0x07 || opcode == 0x27 || opcode == 0x53;
+    const bool fused_fp = opcode == 0x43 || opcode == 0x47 || opcode == 0x4B || opcode == 0x4F;
+    const bool fp_csr = opcode == 0x73 && funct3 != 0 &&
+        ((instr >> 20) == 0x001 || (instr >> 20) == 0x002 || (instr >> 20) == 0x003);
+    if ((instr & 3) != 3 || (fp_opcode && !experimental_fp_) || fused_fp || fp_csr) {
+        rec.is_trap = true;
+        rec.trap_cause = Cause::ILLEGAL_INSTR;
+        handle_trap(Cause::ILLEGAL_INSTR, instr);
+        return;
+    }
 
     switch (opcode) {
         case 0x37: // LUI
@@ -716,6 +729,7 @@ int main(int argc, char** argv) {
     bool enable_trace = false;
     bool dump_regs = false;
     bool verbose = false;
+    bool experimental_fp = false;
     uint64_t max_cycles = 5000000;
 
     for (int i = 1; i < argc; ++i) {
@@ -735,6 +749,8 @@ int main(int argc, char** argv) {
             max_cycles = std::stoull(argv[++i]);
         } else if (arg == "--dump-regs") {
             dump_regs = true;
+        } else if (arg == "--experimental-fp") {
+            experimental_fp = true;
         } else if (arg == "--verbose") {
             verbose = true;
         } else if (arg == "--help" || arg == "-h") {
@@ -746,7 +762,8 @@ int main(int argc, char** argv) {
                       << "  --trace-file <path>  Write trace to file\n"
                       << "  --max-cycles <N>     Maximum execution cycles (default: 5,000,000)\n"
                       << "  --dump-regs          Print registers on exit\n"
-                      << "  --verbose            Enable verbose output\n";
+                      << "  --verbose            Enable verbose output\n"
+                      << "  --experimental-fp    Enable partial FP reference operations only\n";
             return 0;
         }
     }
@@ -754,6 +771,7 @@ int main(int argc, char** argv) {
     talos::Emulator emu;
     emu.set_max_cycles(max_cycles);
     emu.set_verbose(verbose);
+    emu.set_experimental_fp(experimental_fp);
     if (enable_trace) {
         emu.enable_tracing(true, trace_file);
     }
