@@ -33,6 +33,10 @@ architecture sim of tb_talos_fpu is
     signal resp_val    : std_logic;
     signal resp_data   : std_logic_vector(31 downto 0);
     signal resp_flags  : std_logic_vector(4 downto 0);
+    signal rob_idx_in  : std_logic_vector(ROB_INDEX_BITS-1 downto 0) := (others => '0');
+    signal rd_phys_in  : std_logic_vector(PHYS_REG_BITS-1 downto 0) := (others => '0');
+    signal rob_idx_out : std_logic_vector(ROB_INDEX_BITS-1 downto 0);
+    signal rd_phys_out : std_logic_vector(PHYS_REG_BITS-1 downto 0);
 
 begin
 
@@ -49,18 +53,73 @@ begin
             src2        => src2,
             src3        => src3,
             rm          => rm,
-            rob_idx_in  => (others => '0'),
-            rd_phys_in  => (others => '0'),
+            rob_idx_in  => rob_idx_in,
+            rd_phys_in  => rd_phys_in,
             resp_val    => resp_val,
             resp_data   => resp_data,
             resp_flags  => resp_flags,
-            rob_idx_out => open,
-            rd_phys_out => open
+            rob_idx_out => rob_idx_out,
+            rd_phys_out => rd_phys_out
         );
 
     process
         variable conversion_failures : natural := 0;
         variable conversion_cases : natural := 0;
+        variable pipeline_failures : natural := 0;
+        variable pipeline_cases : natural := 0;
+
+        procedure issue_tagged(
+            operation : fpu_op_t;
+            a, b : std_logic_vector(31 downto 0);
+            rob, phys : natural;
+            kill : std_logic := '0'
+        ) is
+        begin
+            req_val <= '1';
+            fpu_op <= operation;
+            src1 <= a;
+            src2 <= b;
+            rm <= RM_RNE;
+            rob_idx_in <= std_logic_vector(to_unsigned(rob, ROB_INDEX_BITS));
+            rd_phys_in <= std_logic_vector(to_unsigned(phys, PHYS_REG_BITS));
+            flush <= kill;
+            wait until rising_edge(clk);
+            req_val <= '0';
+            wait for 1 ns;
+            -- Release the flush before checking: a killed operation must
+            -- not reappear as valid even with the output mask removed.
+            flush <= '0';
+            wait for 1 ns;
+        end procedure;
+
+        procedure expect_response(
+            label_text : string;
+            expected : std_logic_vector(31 downto 0);
+            rob, phys : natural
+        ) is
+        begin
+            pipeline_cases := pipeline_cases + 1;
+            if resp_val /= '1' or resp_data /= expected or resp_flags /= "00000" or
+               unsigned(rob_idx_out) /= rob or unsigned(rd_phys_out) /= phys then
+                pipeline_failures := pipeline_failures + 1;
+                report label_text & ": valid=" & std_logic'image(resp_val) &
+                    " data=" & to_hstring(resp_data) &
+                    " rob=" & to_hstring(rob_idx_out) & " phys=" & to_hstring(rd_phys_out)
+                    severity note;
+            end if;
+        end procedure;
+
+        procedure expect_killed(label_text : string) is
+        begin
+            pipeline_cases := pipeline_cases + 1;
+            if resp_val /= '0' then
+                pipeline_failures := pipeline_failures + 1;
+                report label_text & ": unexpected valid data=" & to_hstring(resp_data) &
+                    " rob=" & to_hstring(rob_idx_out) & " phys=" & to_hstring(rd_phys_out)
+                    severity note;
+            end if;
+        end procedure;
+
         procedure check_signed_cvt(
             value : std_logic_vector(31 downto 0);
             mode : std_logic_vector(2 downto 0);
@@ -303,6 +362,37 @@ begin
             report integer'image(conversion_failures) & " of " & integer'image(conversion_cases) &
                 " comparison checks failed" severity failure;
         report "FP comparison checks passed: " & integer'image(conversion_cases);
+
+        -- Different arithmetic paths can be used on consecutive cycles.
+        issue_tagged(FPU_ADD, x"3FC00000", x"40200000", 3, 17);
+        expect_response("tagged add", x"40800000", 3, 17);
+        issue_tagged(FPU_MUL, x"40000000", x"40400000", 8, 21);
+        expect_response("tagged multiply", x"40C00000", 8, 21);
+        issue_tagged(FPU_FEQ, x"3F800000", x"3F800000", 10, 25);
+        expect_response("tagged compare", x"00000001", 10, 25);
+
+        -- Valid ingress during a flush is killed even though the flush is
+        -- deasserted before the following clock edge.
+        issue_tagged(FPU_ADD, x"3FC00000", x"40200000", 11, 27, '1');
+        expect_killed("flushed add");
+        issue_tagged(FPU_MUL, x"40000000", x"40400000", 12, 28);
+        expect_response("multiply after flush", x"40C00000", 12, 28);
+        issue_tagged(FPU_MUL, x"40000000", x"40400000", 13, 29, '1');
+        expect_killed("flushed multiply");
+        issue_tagged(FPU_SUB, x"40800000", x"3FC00000", 14, 30);
+        expect_response("subtract after flush", x"40200000", 14, 30);
+        issue_tagged(FPU_SUB, x"40800000", x"3FC00000", 15, 31, '1');
+        expect_killed("flushed subtract");
+        issue_tagged(FPU_FEQ, x"3F800000", x"3F800000", 16, 32, '1');
+        expect_killed("flushed compare control");
+        issue_tagged(FPU_CVT_S_W, x"00000002", x"7FC00000", 17, 33);
+        expect_response("conversion after flush", x"40000000", 17, 33);
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        expect_killed("idle after accepted result");
+        report "Tagged pipeline controls: " & integer'image(pipeline_cases) &
+            ", failures: " & integer'image(pipeline_failures);
+        assert pipeline_failures = 0 report "FPU pipeline control failure" severity failure;
 
         report "[PASS] tb_talos_fpu verification successful.";
         std.env.stop;
