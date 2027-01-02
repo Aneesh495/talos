@@ -164,6 +164,85 @@ architecture rtl of talos_fpu_top is
         end if;
     end procedure;
 
+    -- A signed word is an integer bit pattern, never an FP operand.
+    -- Normalize its unsigned magnitude and round the retained 24 bits.
+    procedure convert_word_to_binary32(
+        value : in std_logic_vector(31 downto 0);
+        mode : in std_logic_vector(2 downto 0);
+        variable result : out std_logic_vector(31 downto 0);
+        variable exceptions : out std_logic_vector(4 downto 0)
+    ) is
+        variable negative : boolean;
+        variable magnitude : unsigned(31 downto 0);
+        variable leading : integer range 0 to 31;
+        variable shift_count : integer range -23 to 8;
+        variable exponent : integer range 127 to 159;
+        variable retained : unsigned(24 downto 0);
+        variable guard_bit, sticky, inexact, increment : boolean;
+    begin
+        result := (others => '0');
+        exceptions := (others => '0');
+        if mode /= RM_RNE and mode /= RM_RTZ and mode /= RM_RDN and
+           mode /= RM_RUP and mode /= RM_RMM then
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            return;
+        end if;
+        if value = x"00000000" then return; end if;
+        negative := value(31) = '1';
+        if negative then
+            -- Unsigned two's-complement magnitude also handles INT_MIN.
+            magnitude := unsigned(not value) + 1;
+        else
+            magnitude := unsigned(value);
+        end if;
+        leading := 0;
+        for i in 31 downto 0 loop
+            if magnitude(i) = '1' then
+                leading := i;
+                exit;
+            end if;
+        end loop;
+
+        exponent := 127 + leading;
+        shift_count := leading - 23;
+        guard_bit := false;
+        sticky := false;
+        if shift_count <= 0 then
+            retained := resize(shift_left(magnitude, -shift_count), retained'length);
+        else
+            retained := resize(shift_right(magnitude, shift_count), retained'length);
+            guard_bit := magnitude(shift_count - 1) = '1';
+            for i in 0 to 7 loop
+                if i < shift_count - 1 and magnitude(i) = '1' then
+                    sticky := true;
+                end if;
+            end loop;
+        end if;
+
+        inexact := guard_bit or sticky;
+        increment := false;
+        case mode is
+            when RM_RNE =>
+                increment := guard_bit and (sticky or retained(0) = '1');
+            when RM_RMM =>
+                increment := guard_bit;
+            when RM_RDN =>
+                increment := negative and inexact;
+            when RM_RUP =>
+                increment := not negative and inexact;
+            when others =>
+                null;
+        end case;
+        if increment then retained := retained + 1; end if;
+        if retained(24) = '1' then
+            retained := shift_right(retained, 1);
+            exponent := exponent + 1;
+        end if;
+        result := value(31) & std_logic_vector(to_unsigned(exponent, 8)) &
+                  std_logic_vector(retained(22 downto 0));
+        if inexact then exceptions(FP_FLAG_NX_BIT) := '1'; end if;
+    end procedure;
+
 begin
 
     add_req <= req_val when (fpu_op = FPU_ADD or fpu_op = FPU_SUB) else '0';
@@ -205,11 +284,6 @@ begin
         variable feq, flt   : boolean;
         variable flags      : std_logic_vector(4 downto 0);
         variable res        : std_logic_vector(31 downto 0);
-        variable sign_bit   : std_logic;
-        variable mag_u      : unsigned(31 downto 0);
-        variable lead_idx   : integer range 0 to 31;
-        variable exp_val    : integer;
-        variable man_val    : std_logic_vector(22 downto 0);
     begin
         if rst_n = '0' then
             misc_val   <= '0';
@@ -227,6 +301,8 @@ begin
 
                 if fpu_op = FPU_CVT_W_S then
                     convert_signed_word(s1_f, rm, res, flags);
+                elsif fpu_op = FPU_CVT_S_W then
+                    convert_word_to_binary32(s1_f, rm, res, flags);
                 elsif fp_is_nan(s1_f) or fp_is_nan(s2_f) then
                     flags(FP_FLAG_NV_BIT) := '1';
                 else
@@ -246,35 +322,6 @@ begin
                             if flt and not feq then res := (0 => '1', others => '0'); end if;
                         when FPU_FLE =>
                             if flt or feq then res := (0 => '1', others => '0'); end if;
-                        when FPU_CVT_S_W =>
-                            -- Int to float conversion
-                            if s1_f = x"00000000" then
-                                res := x"00000000";
-                            else
-                                sign_bit := s1_f(31);
-                                if sign_bit = '1' then
-                                    mag_u := unsigned(-signed(s1_f));
-                                else
-                                    mag_u := unsigned(s1_f);
-                                end if;
-
-                                lead_idx := 0;
-                                for i in 31 downto 0 loop
-                                    if mag_u(i) = '1' then
-                                        lead_idx := i;
-                                        exit;
-                                    end if;
-                                end loop;
-
-                                exp_val := 127 + lead_idx;
-                                if lead_idx >= 23 then
-                                    man_val := std_logic_vector(shift_right(mag_u, lead_idx - 23)(22 downto 0));
-                                else
-                                    man_val := std_logic_vector(shift_left(mag_u, 23 - lead_idx)(22 downto 0));
-                                end if;
-
-                                res := sign_bit & std_logic_vector(to_unsigned(exp_val, 8)) & man_val;
-                            end if;
                         when others =>
                             null;
                     end case;

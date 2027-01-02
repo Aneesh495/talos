@@ -95,3 +95,23 @@ contract for the five resolved static rounding modes, not architectural F
 support. Dynamic or reserved modes return invalid in this standalone unit;
 there is not yet an architectural frm resolver. The RV32IM mask and FP
 instruction decode boundary are unchanged.
+
+## Standalone signed word-to-binary32 conversion
+
+FCVT.S.W interprets its source as a signed 32-bit integer, including bit
+patterns that would mean NaN if read as binary32. Two's-complement magnitude
+is formed in an unsigned word, so INT_MIN is exact. Its leading one sets the
+unbiased exponent. Up to 24 significant bits are retained; discarded bits
+supply the same guard/sticky rounding decision as the inverse conversion.
+A carry into the 25th bit shifts the significand and increases the exponent.
+All signed 32-bit inputs are finite in binary32: NX reports discarded
+nonzero bits, and exact integers set no flags. The unused second source
+does not participate in unary conversion.
+
+The native directed testbench adds 66 independent expected words/flags,
+including ties at 2^24, signed extrema, rounding-induced exponent carry,
+integer bit patterns resembling NaNs, and the ignored second input.
+Expected values are derived from exact integer quotient/remainder rounding,
+with nearest-even encodings cross-checked against an independent binary32
+conversion. This improves the standalone unit only; F is still absent from
+MISA and decoded FP instructions still trap.
