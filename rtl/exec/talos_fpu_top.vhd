@@ -304,7 +304,11 @@ begin
                 elsif fpu_op = FPU_CVT_S_W then
                     convert_word_to_binary32(s1_f, rm, res, flags);
                 elsif fp_is_nan(s1_f) or fp_is_nan(s2_f) then
-                    flags(FP_FLAG_NV_BIT) := '1';
+                    -- FEQ is quiet for qNaN, but signaling NaNs raise
+                    -- invalid. Ordered FLT/FLE signal for any NaN.
+                    if fpu_op /= FPU_FEQ or fp_is_snan(s1_f) or fp_is_snan(s2_f) then
+                        flags(FP_FLAG_NV_BIT) := '1';
+                    end if;
                 else
                     feq := (s1_f = s2_f) or (fp_is_zero(s1_f) and fp_is_zero(s2_f));
                     if s1_f(31) /= s2_f(31) then
