@@ -35,6 +35,10 @@ architecture sim of tb_talos_rename is
     signal fl_tag0, fl_tag1, fl_free_tag : std_logic_vector(PHYS_REG_BITS-1 downto 0) := (others => '0');
     signal fl_mask, fl_restore_mask : std_logic_vector(PHYS_REG_COUNT-1 downto 0) := (others => '0');
 
+    signal wide_req0, wide_req1, wide_ready, wide_restore, wide_free : std_logic := '0';
+    signal wide_tag0, wide_tag1, wide_free_tag : std_logic_vector(6 downto 0) := (others => '0');
+    signal wide_mask, wide_restore_mask : std_logic_vector(127 downto 0) := (others => '0');
+
 begin
 
     clk <= not clk after CLK_PERIOD / 2;
@@ -76,6 +80,16 @@ begin
             restore_valid => fl_restore, restore_mask => fl_restore_mask, current_mask => fl_mask
         );
 
+    wide_allocator : entity work.talos_free_list
+        generic map (TOTAL_PREGS => 128, TAG_BITS => 7)
+        port map (
+            clk => clk, rst_n => rst_n, alloc_req0 => wide_req0, alloc_req1 => wide_req1,
+            alloc_tag0 => wide_tag0, alloc_tag1 => wide_tag1, alloc_ready => wide_ready,
+            commit_free_val0 => wide_free, commit_free_tag0 => wide_free_tag,
+            commit_free_val1 => '0', commit_free_tag1 => (others => '0'),
+            restore_valid => wide_restore, restore_mask => wide_restore_mask, current_mask => wide_mask
+        );
+
     process
         variable errors : natural := 0;
         procedure verify(ok : boolean; label_text : string) is
@@ -93,6 +107,9 @@ begin
         wait for 20 ns;
         rst_n <= '1';
         wait until rising_edge(clk);
+
+        assert wide_mask = (127 downto 32 => '1', 31 downto 0 => '0')
+            report "128-entry allocator must reset according to its geometry" severity failure;
 
         assert rename_ready = '1' report "Rename stage should be ready" severity failure;
 
