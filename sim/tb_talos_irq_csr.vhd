@@ -27,14 +27,17 @@ architecture sim of tb_talos_irq_csr is
         4=>x"30046073", 5=>x"03500193",  -- global MIE, x3=0x35
         6=>x"34019273",                  -- csrrw x4,mscratch,x3
         7=>x"340022F3", 8=>x"00128313",  -- read committed scratch; add one
-        9=>x"0000006F",
+        9=>x"301023F3", 10=>x"30101473", 11=>x"301FE4F3", -- misa read, overwrite, set
+        12=>x"301FF573", 13=>x"301025F3", -- clear, read back
+        14=>x"0000006F",
         32=>x"342028F3", 33=>x"34102973", 34=>x"343029F3",
         35=>x"07700A13", 36=>x"30200073",
         others=>x"00000013");
-    constant expected_regs : regnums_t := (1,13,2,3,4,17,18,19,20,5,6);
+    constant expected_regs : regnums_t := (1,13,2,3,4,17,18,19,20,5,6,7,8,9,10,11);
     constant expected : words_t := (x"80000000", x"80000080", x"00000008",
         x"00000035", x"00000000", x"80000003", x"8000001C", x"00000000",
-        x"00000077", x"00000035", x"00000036");
+        x"00000077", x"00000035", x"00000036",
+        x"40001100", x"40001100", x"40001100", x"40001100", x"40001100");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
