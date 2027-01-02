@@ -13,7 +13,7 @@ use work.talos_pkg.all;
 use work.talos_axi4_pkg.all;
 
 entity talos_front_top is
-    generic (COMMITTED_RAS : boolean := false);
+    generic (COMMITTED_RAS : boolean := false; COMMITTED_GHR : boolean := false);
     port (
         clk                  : in  std_logic;
         rst_n                : in  std_logic;
@@ -38,6 +38,8 @@ entity talos_front_top is
         resolve_is_return    : in  std_logic;
         resolve_conditional  : in std_logic := '1';
         retire_ras0, retire_ras1 : in ras_update_t := RAS_UPDATE_ZERO;
+        retire_branch0, retire_taken0 : in std_logic := '0';
+        retire_branch1, retire_taken1 : in std_logic := '0';
 
         -- Egress Interface to Decode Stage
         decode_pop_count     : in  integer range 0 to FETCH_WIDTH;
@@ -76,6 +78,7 @@ architecture rtl of talos_front_top is
     signal gshare_taken   : std_logic;
     signal spec_ghr       : std_logic_vector(9 downto 0);
     signal lane0_conditional, lane1_conditional : std_logic;
+    signal history_redirect : std_logic;
 
     -- RAS signals
     signal ras_pop_addr   : std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -184,7 +187,10 @@ begin
         );
 
     -- 3. Gshare Direction Predictor
+    history_redirect <= flush or branch_mispred_valid or trap_redirect_valid when COMMITTED_GHR
+                        else flush and not branch_mispred_valid;
     u_gshare : entity work.talos_bpred_gshare
+        generic map (RETIRE_HISTORY => COMMITTED_GHR)
         port map (
             clk              => clk,
             rst_n            => rst_n,
@@ -195,7 +201,11 @@ begin
             fetch_pred_taken => pred_taken,
             fetch_advance1   => fetch_accept and lane1_conditional and icache_valid1 and not pred_taken,
             fetch_pred_taken1=> '0',
-            history_reset    => flush and not branch_mispred_valid,
+            history_reset    => history_redirect,
+            retire_valid0    => retire_branch0,
+            retire_taken0    => retire_taken0,
+            retire_valid1    => retire_branch1,
+            retire_taken1    => retire_taken1,
             resolve_valid    => resolve_valid,
             resolve_pc       => resolve_pc,
             resolve_ghr      => resolve_ghr,

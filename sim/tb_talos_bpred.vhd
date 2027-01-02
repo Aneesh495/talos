@@ -33,6 +33,12 @@ architecture sim of tb_talos_bpred is
     signal gshare_resolve_tkn : std_logic := '0';
     signal gshare_resolve_mis : std_logic := '0';
 
+    -- Architectural-history mode on the same component.
+    signal committed_history : std_logic_vector(9 downto 0);
+    signal committed_advance, committed_pred, committed_redirect : std_logic := '0';
+    signal committed_resolve, committed_mispred : std_logic := '0';
+    signal retired_valid0, retired_taken0, retired_valid1, retired_taken1 : std_logic := '0';
+
     -- BTB signals
     signal btb_fetch_pc   : std_logic_vector(31 downto 0) := (others => '0');
     signal btb_hit        : std_logic;
@@ -74,6 +80,18 @@ begin
             resolve_ghr      => gshare_resolve_ghr,
             resolve_taken    => gshare_resolve_tkn,
             resolve_mispred  => gshare_resolve_mis
+        );
+
+    committed_gshare : entity work.talos_bpred_gshare
+        generic map (RETIRE_HISTORY => true)
+        port map (
+            clk=>clk,rst_n=>rst_n,fetch_pc=>x"80000000",pred_taken=>open,
+            spec_ghr_out=>committed_history,fetch_advance=>committed_advance,
+            fetch_pred_taken=>committed_pred,history_reset=>committed_redirect,
+            retire_valid0=>retired_valid0,retire_taken0=>retired_taken0,
+            retire_valid1=>retired_valid1,retire_taken1=>retired_taken1,
+            resolve_valid=>committed_resolve,resolve_pc=>x"80000000",
+            resolve_ghr=>(others=>'1'),resolve_taken=>'1',resolve_mispred=>committed_mispred
         );
 
     u_btb : entity work.talos_btb
@@ -226,6 +244,29 @@ begin
         wait until rising_edge(clk);
         gshare_resolve_val <= '0';
         wait until rising_edge(clk);
+
+        -- Retire two conditional outcomes in program order: 1 then 0.
+        retired_valid0<='1'; retired_taken0<='1';
+        retired_valid1<='1'; retired_taken1<='0';
+        committed_advance<='1'; committed_pred<='1';
+        wait until rising_edge(clk); wait for 1 ns;
+        retired_valid0<='0'; retired_valid1<='0'; committed_advance<='0';
+        assert unsigned(committed_history)=1 report "Speculative history did not advance" severity failure;
+        -- Execution may resolve a younger wrong-path branch. Its all-one
+        -- checkpoint must not repair the physical committed-history mode.
+        committed_resolve<='1'; committed_mispred<='1';
+        wait until rising_edge(clk); wait for 1 ns;
+        committed_resolve<='0'; committed_mispred<='0';
+        assert unsigned(committed_history)=1 report "Early wrong-path resolution repaired history" severity failure;
+        committed_redirect<='1';
+        wait until rising_edge(clk); wait for 1 ns; committed_redirect<='0';
+        assert unsigned(committed_history)=2 report "Redirect lost dual retired history" severity failure;
+        -- The redirecting branch retires in the same cycle as restoration.
+        retired_valid0<='1'; retired_taken0<='1'; committed_redirect<='1';
+        committed_advance<='1'; committed_pred<='0';
+        wait until rising_edge(clk); wait for 1 ns;
+        retired_valid0<='0'; committed_redirect<='0'; committed_advance<='0';
+        assert unsigned(committed_history)=5 report "Redirect omitted current retiring conditional" severity failure;
 
         report "[PASS] tb_talos_bpred verification successful.";
         std.env.stop;

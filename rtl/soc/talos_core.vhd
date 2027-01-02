@@ -219,6 +219,7 @@ architecture rtl of talos_core is
 
     -- Commit Retirement Signals
     signal commit_ras0, commit_ras1 : ras_update_t;
+    signal commit_taken0, commit_taken1 : std_logic;
     signal commit_val0        : std_logic;
     signal commit_rd_arch0    : std_logic_vector(ARCH_REG_BITS-1 downto 0);
     signal commit_rd_phys0    : std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -344,7 +345,7 @@ begin
 
     -- 1. Front-End Subsystem
     u_front : entity work.talos_front_top
-        generic map (COMMITTED_RAS => true)
+        generic map (COMMITTED_RAS => true, COMMITTED_GHR => true)
         port map (
             clk                  => clk,
             rst_n                => rst_n,
@@ -365,6 +366,10 @@ begin
             resolve_is_return    => rs_alu_iss_pkt0.ras_update.pop,
             retire_ras0          => commit_ras0,
             retire_ras1          => commit_ras1,
+            retire_branch0       => commit_val0 and commit_is_branch0,
+            retire_taken0        => commit_taken0,
+            retire_branch1       => commit_val1 and commit_is_branch1,
+            retire_taken1        => commit_taken1,
             resolve_conditional  => rs_alu_iss_pkt0.is_branch,
             decode_pop_count     => decode_pop_cnt,
             fetch_bundle_out     => fetch_bundle,
@@ -810,6 +815,7 @@ begin
             branch_resolved      => br_resolved,
             branch_rob_idx       => br_rob_idx,
             branch_mispred       => br_mispred_strobe,
+            branch_actual_taken  => br_act_taken,
             branch_target_pc     => br_target_pc,
             commit_val0          => commit_val0,
             commit_rd_arch0      => commit_rd_arch0,
@@ -819,6 +825,7 @@ begin
             commit_is_branch0    => commit_is_branch0,
             commit_ckpt_id0      => commit_ckpt_id0,
             commit_ras0          => commit_ras0,
+            commit_taken0        => commit_taken0,
             commit_val1          => commit_val1,
             commit_rd_arch1      => commit_rd_arch1,
             commit_rd_phys1      => commit_rd_phys1,
@@ -827,6 +834,7 @@ begin
             commit_is_branch1    => commit_is_branch1,
             commit_ckpt_id1      => commit_ckpt_id1,
             commit_ras1          => commit_ras1,
+            commit_taken1        => commit_taken1,
             csr_en               => csr_write_en,
             csr_addr             => rs_alu_iss_pkt0.imm(11 downto 0),
             csr_wdata            => csr_write_data,
