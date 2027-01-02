@@ -58,6 +58,112 @@ architecture rtl of talos_fpu_top is
     signal misc_data   : std_logic_vector(31 downto 0) := (others => '0');
     signal misc_flags  : std_logic_vector(4 downto 0) := (others => '0');
 
+    -- Convert an IEEE binary32 input to a signed RV32 word with one
+    -- resolved static rounding mode.  The extra magnitude bit keeps
+    -- the range check independent of host integer width.
+    procedure convert_signed_word(
+        value : in std_logic_vector(31 downto 0);
+        mode : in std_logic_vector(2 downto 0);
+        variable result : out std_logic_vector(31 downto 0);
+        variable exceptions : out std_logic_vector(4 downto 0)
+    ) is
+        constant POS_LIMIT : unsigned(32 downto 0) := '0' & x"7FFFFFFF";
+        constant NEG_LIMIT : unsigned(32 downto 0) := '0' & x"80000000";
+        variable exponent : integer range -126 to 128;
+        variable right_count : integer range -8 to 149;
+        variable significand : unsigned(23 downto 0);
+        variable magnitude : unsigned(32 downto 0);
+        variable guard_bit, sticky, inexact, increment : boolean;
+        variable negative : boolean;
+    begin
+        exceptions := (others => '0');
+        result := (others => '0');
+        negative := value(31) = '1';
+        if mode /= RM_RNE and mode /= RM_RTZ and mode /= RM_RDN and
+           mode /= RM_RUP and mode /= RM_RMM then
+            -- No architectural frm exists yet; reserved/unresolved
+            -- encodings do not perform a valid standalone conversion.
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            return;
+        end if;
+        if fp_is_nan(value) or fp_is_inf(value) then
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            if negative and not fp_is_nan(value) then
+                result := x"80000000";
+            else
+                result := x"7FFFFFFF";
+            end if;
+            return;
+        end if;
+
+        if value(30 downto 23) = x"00" then
+            exponent := -126;
+            significand := unsigned('0' & value(22 downto 0));
+        else
+            exponent := to_integer(unsigned(value(30 downto 23))) - 127;
+            significand := unsigned('1' & value(22 downto 0));
+        end if;
+
+        if exponent >= 32 then
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            if negative then result := x"80000000";
+            else result := x"7FFFFFFF"; end if;
+            return;
+        end if;
+
+        right_count := 23 - exponent;
+        magnitude := (others => '0');
+        guard_bit := false;
+        sticky := false;
+        if right_count <= 0 then
+            magnitude := shift_left(resize(significand, magnitude'length), -right_count);
+        elsif right_count > 24 then
+            sticky := significand /= 0;
+        else
+            magnitude := resize(shift_right(significand, right_count), magnitude'length);
+            guard_bit := significand(right_count - 1) = '1';
+            -- Constant loop bound; the retained integer LSB is kept
+            -- separate for nearest-even tie breaking.
+            for i in 0 to 23 loop
+                if i < right_count - 1 and significand(i) = '1' then
+                    sticky := true;
+                end if;
+            end loop;
+        end if;
+
+        inexact := guard_bit or sticky;
+        increment := false;
+        case mode is
+            when RM_RNE =>
+                increment := guard_bit and (sticky or magnitude(0) = '1');
+            when RM_RMM =>
+                increment := guard_bit;
+            when RM_RDN =>
+                increment := negative and inexact;
+            when RM_RUP =>
+                increment := not negative and inexact;
+            when others =>
+                null;
+        end case;
+        if increment then magnitude := magnitude + 1; end if;
+
+        -- Range is checked after rounding.  Invalid suppresses NX;
+        -- exactly -2**31 is a valid signed result.
+        if (negative and magnitude > NEG_LIMIT) or
+           (not negative and magnitude > POS_LIMIT) then
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            if negative then result := x"80000000";
+            else result := x"7FFFFFFF"; end if;
+        else
+            if negative then
+                result := std_logic_vector(-signed(magnitude(31 downto 0)));
+            else
+                result := std_logic_vector(magnitude(31 downto 0));
+            end if;
+            if inexact then exceptions(FP_FLAG_NX_BIT) := '1'; end if;
+        end if;
+    end procedure;
+
 begin
 
     add_req <= req_val when (fpu_op = FPU_ADD or fpu_op = FPU_SUB) else '0';
@@ -119,7 +225,9 @@ begin
                 s1_f     := src1;
                 s2_f     := src2;
 
-                if fp_is_nan(s1_f) or fp_is_nan(s2_f) then
+                if fpu_op = FPU_CVT_W_S then
+                    convert_signed_word(s1_f, rm, res, flags);
+                elsif fp_is_nan(s1_f) or fp_is_nan(s2_f) then
                     flags(FP_FLAG_NV_BIT) := '1';
                 else
                     feq := (s1_f = s2_f) or (fp_is_zero(s1_f) and fp_is_zero(s2_f));
@@ -138,9 +246,6 @@ begin
                             if flt and not feq then res := (0 => '1', others => '0'); end if;
                         when FPU_FLE =>
                             if flt or feq then res := (0 => '1', others => '0'); end if;
-                        when FPU_CVT_W_S =>
-                            -- Float to signed 32-bit int
-                            res := std_logic_vector(to_signed(to_integer(unsigned(s1_f(22 downto 0))), 32));
                         when FPU_CVT_S_W =>
                             -- Int to float conversion
                             if s1_f = x"00000000" then

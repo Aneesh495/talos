@@ -68,3 +68,30 @@ data-side access. A separate decoder oracle covers FP CSR and compressed
 words. The C++ test uses independent binary programs and checks actual
 trace results, including the explicit experimental mode. CI repeats these
 tests from a detached exact committed source kit.
+
+## Standalone signed binary32-to-word conversion
+
+The functional unit's FCVT.W.S operation now decodes sign, effective
+unbiased exponent and significand. Finite values are represented as
+`(-1)^sign × significand × 2^(exponent-23)`; subnormals use exponent -126
+without the implicit leading bit. Integer extraction keeps an extra
+magnitude bit and tracks the first discarded bit and the OR of all lower
+bits. Right shifts greater than 24 produce zero integer magnitude with a
+nonzero sticky bit for any nonzero input.
+
+RNE increments on a greater-than-half remainder or a tie with an odd
+retained integer; RMM increments at half or above. RDN and RUP increment
+magnitude only for a nonzero remainder in the appropriate sign direction,
+and RTZ never increments. The range check follows rounding: positive
+overflow and any NaN saturate to 0x7fffffff; negative overflow saturates to
+0x80000000. Exact -2^31 is valid. Invalid sets NV alone; an in-range
+fractional conversion sets NX, while an exact conversion sets neither.
+The unused second source does not affect this unary operation.
+
+The native testbench includes 39 independent encoded inputs and expected
+words/flags, including ties, subnormals, signed zero, both range limits,
+NaNs and infinities. This is a standalone single-cycle functional-unit
+contract for the five resolved static rounding modes, not architectural F
+support. Dynamic or reserved modes return invalid in this standalone unit;
+there is not yet an architectural frm resolver. The RV32IM mask and FP
+instruction decode boundary are unchanged.
