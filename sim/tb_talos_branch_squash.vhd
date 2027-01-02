@@ -22,14 +22,15 @@ architecture sim of tb_talos_branch_squash is
     constant program : words_t(0 to 15) := (
         0=>x"05400113", 1=>x"00700193",  -- x2=84; x3=7
         2=>x"02314233",                  -- DIV x4,x2,x3
-        3=>x"00420663",                  -- BEQ x4,x4,+12 -> 0x80000018
-        4=>x"0040006F",                  -- wrong-path JAL x0,+4
-        5=>x"06300E93",                  -- wrong-path x29=99
-        6=>x"00700293", 7=>x"00128313",  -- x5=7; x6=8
-        8=>x"0000006F", others=>x"00000013");
-    constant expected_regs : regnums_t := (1,2,3,4,5,6);
+        3=>x"023243B3",                  -- DIV x7,x4,x3
+        4=>x"00738663",                  -- BEQ x7,x7,+12 -> 0x8000001C
+        5=>x"0040006F",                  -- wrong-path JAL x0,+4
+        6=>x"06300E93",                  -- wrong-path x29=99
+        7=>x"00700293", 8=>x"00128313",  -- x5=7; x6=8
+        9=>x"0000006F", others=>x"00000013");
+    constant expected_regs : regnums_t := (1,2,3,4,7,5,6);
     constant expected : words_t := (x"80000000",x"00000054",x"00000007",
-        x"0000000C",x"00000007",x"00000008");
+        x"0000000C",x"00000001",x"00000007",x"00000008");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -79,14 +80,15 @@ begin
         alias target is << signal .tb_talos_branch_squash.cpu.br_act_target : std_logic_vector(31 downto 0) >>;
     begin
         if rising_edge(clk) and core_rst='1' and resolved='1' then
+            report "Physical squash execute PC=" & to_hstring(packet.pc) & " target=" & to_hstring(target);
             case packet.pc is
-                when x"80000010" =>
-                    assert not older_resolved and packet.is_jump='1' and actual_taken='1' and target=x"80000014"
+                when x"80000014" =>
+                    assert not older_resolved and packet.is_jump='1' and actual_taken='1' and target=x"80000018"
                         report "Younger jump was not resolved ahead of the older branch" severity failure;
                     younger_resolved<=true;
                     report "Physical squash younger jump resolved at " & time'image(now);
-                when x"8000000C" =>
-                    assert younger_resolved and packet.is_branch='1' and actual_taken='1' and target=x"80000018"
+                when x"80000010" =>
+                    assert younger_resolved and packet.is_branch='1' and actual_taken='1' and target=x"8000001C"
                         report "Older data-dependent branch did not resolve after younger jump" severity failure;
                     older_resolved<=true;
                     report "Physical squash older branch resolved at " & time'image(now);
@@ -101,10 +103,10 @@ begin
         procedure observe(packet : btb_update_t) is
         begin
             if packet.valid='1' then
-                assert packet.pc/=x"80000010"
+                assert packet.pc/=x"80000014"
                     report "Squashed younger jump supplied a BTB retirement packet" severity failure;
-                if packet.pc=x"8000000C" then
-                    assert older_resolved and packet.target=x"80000018"
+                if packet.pc=x"80000010" then
+                    assert older_resolved and packet.target=x"8000001C"
                         report "Retired older branch target mismatch" severity failure;
                     older_target<=true;
                     report "Physical squash older retirement trained correct target";
