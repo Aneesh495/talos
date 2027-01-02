@@ -77,7 +77,7 @@ trace results, including the explicit experimental mode. In the opt-in core,
 `tb_talos_fp_boot` boots real BRAM words through the ROM and AXI, verifies
 actual integer and floating register retirement, dynamic RNE/RUP, NX flags,
 FS-off and invalid dynamic-rounding traps, wrong-path suppression and
-aligned floating load/store readback. The separate FP memory exception program verifies FS-off and misaligned loads/stores, exact trap causes and architectural addresses, preserved registers, status, and RAM. CI repeats these tests from a detached
+aligned floating load/store readback. The separate FP memory exception program verifies FS-off, misaligned and unmapped loads/stores, exact trap causes and architectural addresses, preserved registers, status, and RAM. CI repeats these tests from a detached
 exact committed source kit.
 
 ## Standalone signed binary32-to-word conversion
