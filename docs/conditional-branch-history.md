@@ -55,3 +55,6 @@ The physical front-end enables `COMMITTED_BTB` alongside committed direction and
 
 
 The physical squash fixture places a direct JAL after a DIV-dependent older BEQ. A J-format instruction has no register source operands: decode must clear both apparent register fields, since those bit positions contain immediate bits. Otherwise `JAL x0,+4` incorrectly waits for x4, the division destination. The fixture checks actual execution order and zero physical source tags on the JAL, then proves the squashed jump supplies no retirement target packet; the older branch retains its encoded target and only the correct-path register writes retire. This is a bounded native execution test, not a universal speculation guarantee.
+
+
+The integer decoder also distinguishes I-format (one register source) and U-format (no register source) from R, B and S formats (two register sources). The decoded architectural source indices feed the rename table and its ready bits; assigning unused fields to x0 makes them ready without suppressing genuine dependencies. Fifteen literal native controls cover ADDI, shifts, integer loads, JALR, LUI, AUIPC, JAL, register arithmetic/divide, branch, store and CSR forms. Floating-point and fence semantics remain outside this operand-role fixture.
