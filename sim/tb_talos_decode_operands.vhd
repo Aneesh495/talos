@@ -1,0 +1,49 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use std.env.all;
+use work.talos_pkg.all;
+
+entity tb_talos_decode_operands is end entity;
+architecture sim of tb_talos_decode_operands is
+    signal instr : std_logic_vector(31 downto 0) := (others=>'0');
+    signal packet : decode_pkt_t;
+begin
+    decoder : entity work.talos_decoder port map(
+        instr_valid=>'1',pc=>x"80000000",instr=>instr,
+        pred_taken=>'0',pred_target=>(others=>'0'),dec_pkt=>packet);
+    process
+        variable failures : natural := 0;
+        procedure check(word : std_logic_vector(31 downto 0); a,b : natural; label_text : string) is
+        begin
+            instr<=word; wait for 2 ns;
+            assert packet.valid='1' and packet.illegal_op='0'
+                report label_text & " unexpectedly illegal" severity failure;
+            if unsigned(packet.rs1_arch)/=a or unsigned(packet.rs2_arch)/=b then
+                failures:=failures+1;
+                report label_text & " source fields " & integer'image(to_integer(unsigned(packet.rs1_arch))) &
+                    "," & integer'image(to_integer(unsigned(packet.rs2_arch))) &
+                    " instead of " & integer'image(a) & "," & integer'image(b) severity warning;
+            end if;
+        end procedure;
+    begin
+        check(x"01F30293",6,0,"ADDI x5,x6,31");
+        check(x"01131293",6,0,"SLLI x5,x6,17");
+        check(x"41735293",6,0,"SRAI x5,x6,23");
+        check(x"01F32283",6,0,"LW x5,31(x6)");
+        check(x"FFF34283",6,0,"LBU x5,-1(x6)");
+        check(x"01F302E7",6,0,"JALR x5,31(x6)");
+        check(x"ABCDE2B7",0,0,"LUI x5,0xABCDE");
+        check(x"7FFFF297",0,0,"AUIPC x5,0x7FFFF");
+        check(x"007302B3",6,7,"ADD x5,x6,x7");
+        check(x"027342B3",6,7,"DIV x5,x6,x7");
+        check(x"00730263",6,7,"BEQ x6,x7,+4");
+        check(x"00732623",6,7,"SW x7,12(x6)");
+        check(x"004002EF",0,0,"JAL x5,+4");
+        check(x"300312F3",6,0,"CSRRW x5,mstatus,x6");
+        check(x"300352F3",0,0,"CSRRWI x5,mstatus,6");
+        assert failures=0 report integer'image(failures) & " incorrect decoded architectural source pairs" severity failure;
+        report "[PASS] tb_talos_decode_operands 15 literal RV32 integer and CSR source-role cases";
+        stop;
+    end process;
+end architecture;
