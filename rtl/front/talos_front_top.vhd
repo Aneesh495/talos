@@ -40,6 +40,8 @@ entity talos_front_top is
         retire_ras0, retire_ras1 : in ras_update_t := RAS_UPDATE_ZERO;
         retire_branch0, retire_taken0 : in std_logic := '0';
         retire_branch1, retire_taken1 : in std_logic := '0';
+        retire_pc0, retire_pc1 : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        retire_ghr0, retire_ghr1 : in std_logic_vector(9 downto 0) := (others=>'0');
 
         -- Egress Interface to Decode Stage
         decode_pop_count     : in  integer range 0 to FETCH_WIDTH;
@@ -206,6 +208,10 @@ begin
             retire_taken0    => retire_taken0,
             retire_valid1    => retire_branch1,
             retire_taken1    => retire_taken1,
+            retire_pc0       => retire_pc0,
+            retire_pc1       => retire_pc1,
+            retire_ghr0      => retire_ghr0,
+            retire_ghr1      => retire_ghr1,
             resolve_valid    => resolve_valid,
             resolve_pc       => resolve_pc,
             resolve_ghr      => resolve_ghr,

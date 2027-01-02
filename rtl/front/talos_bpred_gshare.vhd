@@ -36,6 +36,8 @@ entity talos_bpred_gshare is
         retire_taken0       : in std_logic := '0';
         retire_valid1       : in std_logic := '0';
         retire_taken1       : in std_logic := '0';
+        retire_pc0, retire_pc1 : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
+        retire_ghr0, retire_ghr1 : in std_logic_vector(GHR_BITS-1 downto 0) := (others=>'0');
 
         -- Resolution and Repair Interface (Execution / Branch Unit)
         resolve_valid       : in  std_logic;
@@ -82,8 +84,27 @@ begin
 
     -- Global History Register and PHT Update Process
     process(clk, rst_n)
-        variable current_counter : std_logic_vector(1 downto 0);
-        variable next_counter    : std_logic_vector(1 downto 0);
+        variable first_index, second_index : integer range 0 to PHT_ENTRIES-1;
+        variable first_counter, second_counter : std_logic_vector(1 downto 0);
+        function step_counter(counter : std_logic_vector(1 downto 0); direction : std_logic)
+            return std_logic_vector is
+        begin
+            if direction='1' then
+                case counter is
+                    when "00" => return "01";
+                    when "01" => return "10";
+                    when "10" | "11" => return "11";
+                    when others => return "10";
+                end case;
+            else
+                case counter is
+                    when "11" => return "10";
+                    when "10" => return "01";
+                    when "01" | "00" => return "00";
+                    when others => return "01";
+                end case;
+            end if;
+        end function;
         variable next_history    : std_logic_vector(GHR_BITS-1 downto 0);
         variable next_retired    : std_logic_vector(GHR_BITS-1 downto 0);
     begin
@@ -92,29 +113,27 @@ begin
             retired_ghr <= (others => '0');
             pht     <= (others => "10");
         elsif rising_edge(clk) then
-            -- 1. PHT Update
-            if resolve_valid = '1' and resolve_conditional='1' then
-                current_counter := pht(resolve_idx);
-                if resolve_taken = '1' then
-                    -- Increment with saturation at "11"
-                    case current_counter is
-                        when "00" => next_counter := "01";
-                        when "01" => next_counter := "10";
-                        when "10" => next_counter := "11";
-                        when "11" => next_counter := "11";
-                        when others => next_counter := "10";
-                    end case;
-                else
-                    -- Decrement with saturation at "00"
-                    case current_counter is
-                        when "11" => next_counter := "10";
-                        when "10" => next_counter := "01";
-                        when "01" => next_counter := "00";
-                        when "00" => next_counter := "00";
-                        when others => next_counter := "01";
-                    end case;
+            -- 1. Train the physical table only from retirement-qualified
+            -- conditional packets. Two updates to one bucket compose in
+            -- program order, rather than letting the last signal write
+            -- discard the first increment or decrement.
+            if RETIRE_HISTORY then
+                if retire_valid0='1' then
+                    first_index:=to_integer(unsigned(retire_pc0(GHR_BITS+1 downto 2) xor retire_ghr0));
+                    first_counter:=step_counter(pht(first_index),retire_taken0);
+                    pht(first_index)<=first_counter;
                 end if;
-                pht(resolve_idx) <= next_counter;
+                if retire_valid1='1' then
+                    second_index:=to_integer(unsigned(retire_pc1(GHR_BITS+1 downto 2) xor retire_ghr1));
+                    if retire_valid0='1' and first_index=second_index then
+                        second_counter:=step_counter(first_counter,retire_taken1);
+                    else
+                        second_counter:=step_counter(pht(second_index),retire_taken1);
+                    end if;
+                    pht(second_index)<=second_counter;
+                end if;
+            elsif resolve_valid='1' and resolve_conditional='1' then
+                pht(resolve_idx)<=step_counter(pht(resolve_idx),resolve_taken);
             end if;
 
             -- 2. Retired outcomes are ordered independent of execution.

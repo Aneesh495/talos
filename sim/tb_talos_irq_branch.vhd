@@ -18,6 +18,7 @@ architecture sim of tb_talos_irq_branch is
     signal done, requested, deferred, branch_seen : boolean := false;
     signal redirects : natural := 0;
     signal resumed_history_seen : boolean := false;
+    signal trained_before, trained_after : boolean := false;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
     -- Literal physical BRAM image. Enable machine external IRQ then
@@ -74,7 +75,7 @@ begin
             report "IRQ preboot write not acknowledged" severity failure;
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
         for i in 0 to 2500 loop exit when done; tick; end loop;
-        assert done and requested and deferred and branch_seen and resumed_history_seen
+        assert done and requested and deferred and branch_seen and resumed_history_seen and trained_before and trained_after
             report "Physical branch interrupt did not reach all checkpoints" severity failure;
         assert redirects=2 report "Expected one external trap and one MRET redirect" severity failure;
         for i in 0 to 8 loop tick; end loop;
@@ -134,6 +135,39 @@ begin
             assert unsigned(packet.pred_ghr)=1
                 report "Resumed branch lost the committed pre-interrupt taken history" severity failure;
             resumed_history_seen<=true;
+        end if;
+    end process;
+
+    process(clk)
+        alias first_valid is << signal .tb_talos_irq_branch.cpu.u_front.retire_branch0 : std_logic >>;
+        alias second_valid is << signal .tb_talos_irq_branch.cpu.u_front.retire_branch1 : std_logic >>;
+        alias first_pc is << signal .tb_talos_irq_branch.cpu.u_front.retire_pc0 : std_logic_vector(31 downto 0) >>;
+        alias second_pc is << signal .tb_talos_irq_branch.cpu.u_front.retire_pc1 : std_logic_vector(31 downto 0) >>;
+        alias first_ghr is << signal .tb_talos_irq_branch.cpu.u_front.retire_ghr0 : std_logic_vector(9 downto 0) >>;
+        alias second_ghr is << signal .tb_talos_irq_branch.cpu.u_front.retire_ghr1 : std_logic_vector(9 downto 0) >>;
+        alias first_taken is << signal .tb_talos_irq_branch.cpu.u_front.retire_taken0 : std_logic >>;
+        alias second_taken is << signal .tb_talos_irq_branch.cpu.u_front.retire_taken1 : std_logic >>;
+        procedure observe(valid : std_logic; pc : std_logic_vector(31 downto 0);
+                          history : std_logic_vector(9 downto 0); taken : std_logic) is
+        begin
+            if valid='1' then
+                case pc is
+                    when x"8000001C" =>
+                        assert unsigned(history)=0 and taken='1' report "First actual retirement training key mismatch" severity failure;
+                        trained_before<=true;
+                    when x"80000028" =>
+                        assert redirects=2 and unsigned(history)=1 and taken='0'
+                            report "Post-MRET retirement training key mismatch" severity failure;
+                        trained_after<=true;
+                    when others =>
+                        assert false report "Unexpected conditional retirement training packet" severity failure;
+                end case;
+            end if;
+        end procedure;
+    begin
+        if rising_edge(clk) and core_rst='1' then
+            observe(first_valid,first_pc,first_ghr,first_taken);
+            observe(second_valid,second_pc,second_ghr,second_taken);
         end if;
     end process;
 
