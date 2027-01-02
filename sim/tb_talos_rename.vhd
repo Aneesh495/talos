@@ -28,6 +28,9 @@ architecture sim of tb_talos_rename is
     signal rename_ready  : std_logic;
     signal cdb_bus       : cdb_bus_t := (others => CDB_ENTRY_ZERO);
     signal rename_bundle : rename_bundle_t;
+    signal retire_valid, retire_branch : std_logic := '0';
+    signal retire_arch : std_logic_vector(ARCH_REG_BITS-1 downto 0) := (others => '0');
+    signal retire_phys, retire_old : std_logic_vector(PHYS_REG_BITS-1 downto 0) := (others => '0');
     signal fl_req0, fl_req1, fl_ready, fl_restore, fl_free : std_logic := '0';
     signal fl_tag0, fl_tag1, fl_free_tag : std_logic_vector(PHYS_REG_BITS-1 downto 0) := (others => '0');
     signal fl_mask, fl_restore_mask : std_logic_vector(PHYS_REG_COUNT-1 downto 0) := (others => '0');
@@ -49,15 +52,15 @@ begin
             cdb_bus           => cdb_bus,
             rollback_valid    => '0',
             rollback_id       => (others => '0'),
-            commit_val0       => '0',
-            commit_rd_arch0   => (others => '0'),
-            commit_rd_phys0   => (others => '0'),
-            commit_old_phys0  => (others => '0'),
+            commit_val0       => retire_valid,
+            commit_rd_arch0   => retire_arch,
+            commit_rd_phys0   => retire_phys,
+            commit_old_phys0  => retire_old,
             commit_val1       => '0',
             commit_rd_arch1   => (others => '0'),
             commit_rd_phys1   => (others => '0'),
             commit_old_phys1  => (others => '0'),
-            commit_is_branch0 => '0',
+            commit_is_branch0 => retire_branch,
             commit_ckpt_id0   => (others => '0'),
             commit_is_branch1 => '0',
             commit_ckpt_id1   => (others => '0'),
@@ -218,6 +221,94 @@ begin
         decode_bundle <= (others => DECODE_PKT_ZERO);
 
         report "Allocation admission failures: " & natural'image(errors);
+        assert errors = 0 report "Free-list admission controls failed" severity failure;
+
+        -- Exhaust the integrated speculative bank without retirement.
+        rst_n <= '0';
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        rst_n <= '1';
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rd_arch <= "00001";
+        decode_bundle(1).valid <= '1';
+        decode_bundle(1).has_dest <= '1';
+        decode_bundle(1).rd_arch <= "00010";
+        for i in 0 to 15 loop
+            wait until rising_edge(clk);
+            wait for 1 ns;
+            verify(unsigned(rename_bundle(0).rd_phys) = 32 + 2*i and
+                unsigned(rename_bundle(1).rd_phys) = 33 + 2*i, "Unique grants while draining the bank");
+        end loop;
+        verify(rename_ready = '0', "Exhausted integrated bank must backpressure decode");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(rename_bundle(0).valid = '0' and rename_bundle(1).valid = '0',
+            "Denied rename input must become a bubble after output consumption");
+        retire_valid <= '1';
+        retire_arch <= "00001";
+        retire_phys <= std_logic_vector(to_unsigned(32, PHYS_REG_BITS));
+        retire_old <= std_logic_vector(to_unsigned(1, PHYS_REG_BITS));
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        retire_valid <= '0';
+        verify(rename_ready = '0' and rename_bundle(0).valid = '0',
+            "One retiring tag cannot admit a pair or mutate the RAT");
+        retire_valid <= '1';
+        retire_arch <= "00010";
+        retire_phys <= std_logic_vector(to_unsigned(33, PHYS_REG_BITS));
+        retire_old <= std_logic_vector(to_unsigned(2, PHYS_REG_BITS));
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        retire_valid <= '0';
+        verify(rename_ready = '1', "Second retirement makes the pending pair eligible");
+        stall <= '1';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(rename_ready = '1' and rename_bundle(0).valid = '0',
+            "Capacity readiness is independent of downstream hold");
+        stall <= '0';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(rename_bundle(0).valid = '1' and unsigned(rename_bundle(0).rd_phys) = 1 and
+            unsigned(rename_bundle(0).old_rd_phys) = 62 and unsigned(rename_bundle(1).rd_phys) = 2 and
+            unsigned(rename_bundle(1).old_rd_phys) = 63,
+            "Retried pair must receive freed tags and the unchanged old RAT mappings");
+
+        -- Checkpoint saturation is independent of the physical bank.
+        rst_n <= '0';
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        rst_n <= '1';
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).is_branch <= '1';
+        for i in 0 to 7 loop
+            wait until rising_edge(clk);
+            wait for 1 ns;
+            verify(rename_bundle(0).valid = '1' and unsigned(rename_bundle(0).ckpt_id) = i,
+                "Every branch consumes a distinct checkpoint");
+        end loop;
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rd_arch <= "00011";
+        wait for 1 ns;
+        verify(rename_ready = '0', "Checkpoint saturation blocks a branch with destination");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(rename_bundle(0).valid = '0', "Checkpoint-blocked branch cannot issue");
+        retire_branch <= '1';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        retire_branch <= '0';
+        verify(rename_ready = '1', "Released checkpoint admits the pending branch");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(rename_bundle(0).valid = '1' and unsigned(rename_bundle(0).rd_phys) = 32 and
+            unsigned(rename_bundle(0).old_rd_phys) = 3 and unsigned(rename_bundle(0).ckpt_id) = 0,
+            "Checkpoint-blocked branch retained the original RAT and free register");
+
+        report "Integrated rename admission failures: " & natural'image(errors);
         assert errors = 0 report "Free-list admission controls failed" severity failure;
         report "[PASS] tb_talos_rename verification successful.";
         std.env.stop;
