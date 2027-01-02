@@ -17,6 +17,7 @@ architecture sim of tb_talos_irq_branch is
     signal rom_s : axil_s2m_t;
     signal done, requested, deferred, branch_seen : boolean := false;
     signal redirects : natural := 0;
+    signal resumed_history_seen : boolean := false;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
     -- Literal physical BRAM image. Enable machine external IRQ then
@@ -28,8 +29,9 @@ architecture sim of tb_talos_irq_branch is
         4=>x"30411073", 5=>x"30046073",   -- global MIE
         6=>x"00100193", 7=>x"00318663",   -- x3=1; branch to 0x80000028
         8=>x"06300E93", 9=>x"06300F13",   -- wrong path x29/x30
-        10=>x"00218213", 11=>x"00120293", 12=>x"00128313",
-        13=>x"0000006F",
+        10=>x"00001463",                 -- BNE x0,x0,+8: not taken after MRET
+        11=>x"00218213", 12=>x"00120293", 13=>x"00128313",
+        14=>x"0000006F",
         32=>x"342028F3", 33=>x"34102973", 34=>x"343029F3",
         35=>x"07700A13", 36=>x"30200073",
         others=>x"00000013");
@@ -72,7 +74,7 @@ begin
             report "IRQ preboot write not acknowledged" severity failure;
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
         for i in 0 to 2500 loop exit when done; tick; end loop;
-        assert done and requested and deferred and branch_seen
+        assert done and requested and deferred and branch_seen and resumed_history_seen
             report "Physical branch interrupt did not reach all checkpoints" severity failure;
         assert redirects=2 report "Expected one external trap and one MRET redirect" severity failure;
         for i in 0 to 8 loop tick; end loop;
@@ -118,6 +120,20 @@ begin
                 assert false report "Unexpected additional external interrupt or trap" severity failure;
             end if;
             redirects<=redirects+1;
+        end if;
+    end process;
+
+    process(clk)
+        alias resolved is << signal .tb_talos_irq_branch.cpu.br_resolved : std_logic >>;
+        alias packet is << signal .tb_talos_irq_branch.cpu.rs_alu_iss_pkt0 : rename_pkt_t >>;
+        alias actual_taken is << signal .tb_talos_irq_branch.cpu.br_act_taken : std_logic >>;
+    begin
+        if rising_edge(clk) and core_rst='1' and redirects=2 and
+           resolved='1' and packet.pc=x"80000028" then
+            assert packet.is_branch='1' and actual_taken='0' severity failure;
+            assert unsigned(packet.pred_ghr)=1
+                report "Resumed branch lost the committed pre-interrupt taken history" severity failure;
+            resumed_history_seen<=true;
         end if;
     end process;
 
