@@ -28,7 +28,7 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
   - 16-entry Load Queue (LQ) and 16-entry Store Queue (SQ).
   - Speculative byte-level store-to-load forwarding crossbar with arbitrary sub-word alignment.
   - Memory order disambiguation violation monitor with pipeline replay trigger.
-  - 8 KB 4-way set-associative non-blocking L1 data cache with four distinct outstanding cache-line misses, sixteen shared load-target slots and serialized backing reads and pseudo-LRU replacement tree.
+  - 8 KB 4-way set-associative non-blocking L1 data cache with sixteen shared load-target slots in the integrated core and serialized backing reads (the standalone MSHR entity defaults to four entries) and pseudo-LRU replacement tree.
   - 8 KB 2-way set-associative L1 instruction cache with burst refill engine.
 - **System Fabric**:
   - Full AXI4-Full master burst controller for cache line refills and evictions.
