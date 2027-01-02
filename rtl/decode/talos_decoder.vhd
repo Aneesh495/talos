@@ -73,7 +73,7 @@ begin
             pkt.instr       := instr;
             pkt.rs1_arch    := std_logic_vector(resize(unsigned(rs1), ARCH_REG_BITS));
             pkt.rs2_arch    := std_logic_vector(resize(unsigned(rs2), ARCH_REG_BITS));
-            pkt.rs3_arch    := std_logic_vector(resize(unsigned(instr(31 downto 27)), ARCH_REG_BITS));
+            pkt.rs3_arch    := (others => '0'); -- no third source outside R4
             pkt.rd_arch     := std_logic_vector(resize(unsigned(rd), ARCH_REG_BITS));
             pkt.pred_taken  := pred_taken;
             pkt.pred_target := pred_target;
@@ -414,6 +414,26 @@ begin
                             funct7="1100000" or funct7="1101000") and funct3/="111" and unsigned(funct3)>4 then
                             pkt.illegal_op := '1';
                         end if;
+                    end if;
+
+                when OPC_FMADD | OPC_FMSUB | OPC_FNMSUB | OPC_FNMADD =>
+                    if ENABLE_FP_SUBSET and instr(26 downto 25)="00" and
+                       (funct3="111" or unsigned(funct3)<=4) then
+                        pkt.fu_type := FU_FPU;
+                        pkt.rs1_arch := '1' & rs1;
+                        pkt.rs2_arch := '1' & rs2;
+                        pkt.rs3_arch := '1' & instr(31 downto 27);
+                        pkt.rd_arch := '1' & rd;
+                        pkt.has_dest := '1';
+                        pkt.fp_rm := funct3;
+                        case opcode is
+                            when OPC_FMADD => pkt.fpu_op := FPU_FMADD;
+                            when OPC_FMSUB => pkt.fpu_op := FPU_FMSUB;
+                            when OPC_FNMSUB => pkt.fpu_op := FPU_FNMSUB;
+                            when others => pkt.fpu_op := FPU_FNMADD;
+                        end case;
+                    else
+                        pkt.illegal_op := '1';
                     end if;
 
                 when OPC_LOAD_FP =>

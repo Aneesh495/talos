@@ -26,6 +26,7 @@ entity talos_rat is
         ren_req0          : in  std_logic;
         rs1_arch0         : in  std_logic_vector(ARCH_BITS-1 downto 0);
         rs2_arch0         : in  std_logic_vector(ARCH_BITS-1 downto 0);
+        rs3_arch0         : in  std_logic_vector(ARCH_BITS-1 downto 0);
         rd_arch0          : in  std_logic_vector(ARCH_BITS-1 downto 0);
         alloc_tag0        : in  std_logic_vector(TAG_BITS-1 downto 0);
         has_dest0         : in  std_logic;
@@ -34,12 +35,15 @@ entity talos_rat is
         rs1_ready0        : out std_logic;
         rs2_phys0         : out std_logic_vector(TAG_BITS-1 downto 0);
         rs2_ready0        : out std_logic;
+        rs3_phys0         : out std_logic_vector(TAG_BITS-1 downto 0);
+        rs3_ready0        : out std_logic;
         old_rd_phys0      : out std_logic_vector(TAG_BITS-1 downto 0);
 
         -- Instruction 1 Rename Ports
         ren_req1          : in  std_logic;
         rs1_arch1         : in  std_logic_vector(ARCH_BITS-1 downto 0);
         rs2_arch1         : in  std_logic_vector(ARCH_BITS-1 downto 0);
+        rs3_arch1         : in  std_logic_vector(ARCH_BITS-1 downto 0);
         rd_arch1          : in  std_logic_vector(ARCH_BITS-1 downto 0);
         alloc_tag1        : in  std_logic_vector(TAG_BITS-1 downto 0);
         has_dest1         : in  std_logic;
@@ -48,6 +52,8 @@ entity talos_rat is
         rs1_ready1        : out std_logic;
         rs2_phys1         : out std_logic_vector(TAG_BITS-1 downto 0);
         rs2_ready1        : out std_logic;
+        rs3_phys1         : out std_logic_vector(TAG_BITS-1 downto 0);
+        rs3_ready1        : out std_logic;
         old_rd_phys1      : out std_logic_vector(TAG_BITS-1 downto 0);
 
         -- Common Data Bus Snooping (Ready Bit Updates)
@@ -132,40 +138,50 @@ begin
     end process;
 
     -- Instruction 0 Renaming (Pure RAT lookup)
-    process(rs1_arch0, rs2_arch0, rd_arch0, rat_table, ready_mask, cdb_valid, cdb_tags)
+    process(rs1_arch0, rs2_arch0, rs3_arch0, rd_arch0, rat_table, ready_mask, cdb_valid, cdb_tags)
         variable idx_rs1 : integer range 0 to ARCH_REGS-1;
         variable idx_rs2 : integer range 0 to ARCH_REGS-1;
+        variable idx_rs3 : integer range 0 to ARCH_REGS-1;
         variable idx_rd  : integer range 0 to ARCH_REGS-1;
         variable p_rs1   : std_logic_vector(TAG_BITS-1 downto 0);
         variable p_rs2   : std_logic_vector(TAG_BITS-1 downto 0);
+        variable p_rs3   : std_logic_vector(TAG_BITS-1 downto 0);
     begin
         idx_rs1 := to_integer(unsigned(rs1_arch0));
         idx_rs2 := to_integer(unsigned(rs2_arch0));
+        idx_rs3 := to_integer(unsigned(rs3_arch0));
         idx_rd  := to_integer(unsigned(rd_arch0));
 
         p_rs1 := rat_table(idx_rs1);
         p_rs2 := rat_table(idx_rs2);
+        p_rs3 := rat_table(idx_rs3);
 
         rs1_phys0    <= p_rs1;
         rs1_ready0   <= ready_with_cdb(p_rs1, ready_mask, cdb_valid, cdb_tags);
         rs2_phys0    <= p_rs2;
         rs2_ready0   <= ready_with_cdb(p_rs2, ready_mask, cdb_valid, cdb_tags);
+        rs3_phys0    <= p_rs3;
+        rs3_ready0   <= ready_with_cdb(p_rs3, ready_mask, cdb_valid, cdb_tags);
         old_rd_phys0 <= rat_table(idx_rd);
     end process;
 
     -- Instruction 1 Renaming (With Intra-Cycle Forwarding from Instruction 0)
-    process(rs1_arch1, rs2_arch1, rd_arch1, rat_table, ready_mask,
+    process(rs1_arch1, rs2_arch1, rs3_arch1, rd_arch1, rat_table, ready_mask,
             ren_req0, has_dest0, rd_arch0, alloc_tag0, cdb_valid, cdb_tags)
         variable idx_rs1 : integer range 0 to ARCH_REGS-1;
         variable idx_rs2 : integer range 0 to ARCH_REGS-1;
+        variable idx_rs3 : integer range 0 to ARCH_REGS-1;
         variable idx_rd  : integer range 0 to ARCH_REGS-1;
         variable p_rs1   : std_logic_vector(TAG_BITS-1 downto 0);
         variable p_rs2   : std_logic_vector(TAG_BITS-1 downto 0);
+        variable p_rs3   : std_logic_vector(TAG_BITS-1 downto 0);
         variable r1_rdy  : std_logic;
         variable r2_rdy  : std_logic;
+        variable r3_rdy  : std_logic;
     begin
         idx_rs1 := to_integer(unsigned(rs1_arch1));
         idx_rs2 := to_integer(unsigned(rs2_arch1));
+        idx_rs3 := to_integer(unsigned(rs3_arch1));
         idx_rd  := to_integer(unsigned(rd_arch1));
 
         -- Check if Way 1 reads Way 0's destination register
@@ -185,10 +201,20 @@ begin
             r2_rdy := ready_with_cdb(p_rs2, ready_mask, cdb_valid, cdb_tags);
         end if;
 
+        if ren_req0 = '1' and has_dest0 = '1' and to_integer(unsigned(rd_arch0)) /= 0 and rs3_arch1 = rd_arch0 then
+            p_rs3  := alloc_tag0;
+            r3_rdy := '0';
+        else
+            p_rs3  := rat_table(idx_rs3);
+            r3_rdy := ready_with_cdb(p_rs3, ready_mask, cdb_valid, cdb_tags);
+        end if;
+
         rs1_phys1  <= p_rs1;
         rs1_ready1 <= r1_rdy;
         rs2_phys1  <= p_rs2;
         rs2_ready1 <= r2_rdy;
+        rs3_phys1  <= p_rs3;
+        rs3_ready1 <= r3_rdy;
 
         -- Old physical register for Way 1: If Way 0 wrote same architectural register, Way 1's old tag is Way 0's new tag
         if ren_req0 = '1' and has_dest0 = '1' and to_integer(unsigned(rd_arch0)) /= 0 and rd_arch1 = rd_arch0 then

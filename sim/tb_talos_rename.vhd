@@ -49,7 +49,7 @@ architecture sim of tb_talos_rename is
     signal wr_src_ready0, wr_src_ready1 : std_logic;
     signal wr_cdb_valid : std_logic_vector(CDB_CHANNELS-1 downto 0) := (others => '0');
     signal wr_cdb_values : std_logic_vector(CDB_CHANNELS*XLEN-1 downto 0) := (others => '0');
-    type prf_read_array is array (0 to 9) of std_logic_vector(XLEN-1 downto 0);
+    type prf_read_array is array (0 to 10) of std_logic_vector(XLEN-1 downto 0);
     signal wide_prf_read : prf_read_array;
     signal wr_cdb_tags : std_logic_vector(CDB_CHANNELS*7-1 downto 0) := (others => '0');
     signal wr_saved_table, wr_committed : std_logic_vector(447 downto 0) := (others => '0');
@@ -125,13 +125,13 @@ begin
         generic map (ARCH_REGS => 64, PHYS_REGS => 128, TAG_BITS => 7, ARCH_BITS => 6)
         port map (
             clk => clk, rst_n => rst_n,
-            ren_req0 => wr_req0, rs1_arch0 => wr_src0, rs2_arch0 => (others => '0'),
+            ren_req0 => wr_req0, rs1_arch0 => wr_src0, rs2_arch0 => (others => '0'), rs3_arch0 => (others => '0'),
             rd_arch0 => wr_addr0, alloc_tag0 => wr_grant0, has_dest0 => wr_dest0,
-            rs1_phys0 => wr_phys0, rs1_ready0 => wr_src_ready0, rs2_phys0 => open, rs2_ready0 => open,
+            rs1_phys0 => wr_phys0, rs1_ready0 => wr_src_ready0, rs2_phys0 => open, rs2_ready0 => open, rs3_phys0 => open, rs3_ready0 => open,
             old_rd_phys0 => wr_old0,
-            ren_req1 => wr_req1, rs1_arch1 => wr_src1, rs2_arch1 => (others => '0'),
+            ren_req1 => wr_req1, rs1_arch1 => wr_src1, rs2_arch1 => (others => '0'), rs3_arch1 => (others => '0'),
             rd_arch1 => wr_addr1, alloc_tag1 => wr_grant1, has_dest1 => wr_dest1,
-            rs1_phys1 => wr_phys1, rs1_ready1 => wr_src_ready1, rs2_phys1 => open, rs2_ready1 => open,
+            rs1_phys1 => wr_phys1, rs1_ready1 => wr_src_ready1, rs2_phys1 => open, rs2_ready1 => open, rs3_phys1 => open, rs3_ready1 => open,
             old_rd_phys1 => wr_old1, cdb_valid => wr_cdb_valid, cdb_tags => wr_cdb_tags,
             restore_valid => wr_restore, restore_rat_table => wr_saved_table, restore_ready_mask => wr_saved_ready,
             current_rat_table => rat_table_wide, current_ready_mask => rat_ready_wide
@@ -150,6 +150,7 @@ begin
             raddr7 => "0100000", rdata7 => wide_prf_read(7),
             raddr8 => "1111110", rdata8 => wide_prf_read(8),
             raddr9 => "1111111", rdata9 => wide_prf_read(9),
+            raddr10 => "1111110", rdata10 => wide_prf_read(10),
             cdb_valid => wr_cdb_valid, cdb_tags => wr_cdb_tags, cdb_values => wr_cdb_values
         );
     wide_crat : entity work.talos_crat
@@ -526,7 +527,7 @@ begin
             "Speculative rollback restores upper mapping without changing committed map");
         wr_restore <= '0';
 
-        -- Exercise six independent completion channels through all ten
+        -- Exercise six independent completion channels through all eleven
         -- read ports of a 128-entry PRF; compare bypass and stored values.
         wr_cdb_valid <= (others => '1');
         wr_cdb_tags(6 downto 0) <= "0000000";
@@ -546,7 +547,8 @@ begin
             wide_prf_read(2) = x"00000000" and wide_prf_read(3) = x"0000003F" and
             wide_prf_read(4) = x"00000040" and wide_prf_read(5) = x"0000007F" and
             wide_prf_read(6) = x"00000001" and wide_prf_read(7) = x"00000000" and
-            wide_prf_read(8) = x"0000007E" and wide_prf_read(9) = x"0000007F",
+            wide_prf_read(8) = x"0000007E" and wide_prf_read(9) = x"0000007F" and
+            wide_prf_read(10) = x"0000007E",
             "Every wide read port sees its exact same-cycle completion; p0 ignores writes");
         wait until rising_edge(clk);
         wait for 1 ns;
@@ -556,7 +558,8 @@ begin
             wide_prf_read(2) = x"00000000" and wide_prf_read(3) = x"0000003F" and
             wide_prf_read(4) = x"00000040" and wide_prf_read(5) = x"0000007F" and
             wide_prf_read(6) = x"00000001" and wide_prf_read(7) = x"00000000" and
-            wide_prf_read(8) = x"0000007E" and wide_prf_read(9) = x"0000007F",
+            wide_prf_read(8) = x"0000007E" and wide_prf_read(9) = x"0000007F" and
+            wide_prf_read(10) = x"0000007E",
             "Stored data agrees with bypass across the full tag geometry");
         rst_n <= '0';
         wait for 1 ns;
@@ -580,10 +583,12 @@ begin
         decode_bundle(1).has_dest <= '1';
         decode_bundle(1).rd_arch <= std_logic_vector(to_unsigned(1,ARCH_REG_BITS));
         decode_bundle(1).rs1_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        decode_bundle(1).rs3_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
         wait until rising_edge(clk);
         wait for 1 ns;
         verify(unsigned(rename_bundle(0).rd_phys)=64 and unsigned(rename_bundle(0).old_rd_phys)=32 and
-            unsigned(rename_bundle(1).rd_phys)=65 and unsigned(rename_bundle(1).rs1_phys)=64,
+            unsigned(rename_bundle(1).rd_phys)=65 and unsigned(rename_bundle(1).rs1_phys)=64 and
+            unsigned(rename_bundle(1).rs3_phys)=64 and rename_bundle(1).rs3_ready='0',
             "Reserved f0 index renames independently from x0 and forwards to the next lane");
         verify(rename_bundle(0).fp_rm="010" and rename_bundle(1).fp_rm="011",
             "Independent resolved rounding modes survive actual dual rename");
@@ -614,10 +619,12 @@ begin
         decode_bundle(0).rd_arch <= std_logic_vector(to_unsigned(2,ARCH_REG_BITS));
         decode_bundle(0).rs1_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
         decode_bundle(0).rs2_arch <= (others=>'0');
+        decode_bundle(0).rs3_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
         wait until rising_edge(clk);
         wait for 1 ns;
         verify(unsigned(rename_bundle(0).rs1_phys)=64 and rename_bundle(0).rs1_ready='1' and
             unsigned(rename_bundle(0).rs2_phys)=0 and rename_bundle(0).rs2_ready='1' and
+            unsigned(rename_bundle(0).rs3_phys)=64 and rename_bundle(0).rs3_ready='1' and
             unsigned(rename_bundle(0).rd_phys)=32 and unsigned(rename_bundle(0).old_rd_phys)=2,
             "Precise recovery preserves the committed upper mapping and reclaims only uncommitted tags");
 

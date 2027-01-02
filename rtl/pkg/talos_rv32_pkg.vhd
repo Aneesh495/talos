@@ -24,6 +24,10 @@ package talos_rv32_pkg is
     constant OPC_OP                 : std_logic_vector(6 downto 0) := "0110011";
     constant OPC_LUI                : std_logic_vector(6 downto 0) := "0110111";
     constant OPC_OP_FP              : std_logic_vector(6 downto 0) := "1010011";
+    constant OPC_FMADD              : std_logic_vector(6 downto 0) := "1000011";
+    constant OPC_FMSUB              : std_logic_vector(6 downto 0) := "1000111";
+    constant OPC_FNMSUB             : std_logic_vector(6 downto 0) := "1001011";
+    constant OPC_FNMADD             : std_logic_vector(6 downto 0) := "1001111";
     constant OPC_BRANCH             : std_logic_vector(6 downto 0) := "1100011";
     constant OPC_JALR               : std_logic_vector(6 downto 0) := "1100111";
     constant OPC_JAL                : std_logic_vector(6 downto 0) := "1101111";

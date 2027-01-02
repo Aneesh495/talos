@@ -72,12 +72,16 @@ architecture rtl of talos_rename_top is
     signal rs1_ready0       : std_logic;
     signal rs2_phys0        : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal rs2_ready0       : std_logic;
+    signal rs3_phys0        : std_logic_vector(PHYS_REG_BITS-1 downto 0);
+    signal rs3_ready0       : std_logic;
     signal old_rd_phys0     : std_logic_vector(PHYS_REG_BITS-1 downto 0);
 
     signal rs1_phys1        : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal rs1_ready1       : std_logic;
     signal rs2_phys1        : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal rs2_ready1       : std_logic;
+    signal rs3_phys1        : std_logic_vector(PHYS_REG_BITS-1 downto 0);
+    signal rs3_ready1       : std_logic;
     signal old_rd_phys1     : std_logic_vector(PHYS_REG_BITS-1 downto 0);
 
     signal current_rat      : std_logic_vector(ARCH_REG_COUNT*PHYS_REG_BITS-1 downto 0);
@@ -185,6 +189,7 @@ begin
             ren_req0           => decode_bundle(0).valid and accept_input,
             rs1_arch0          => decode_bundle(0).rs1_arch,
             rs2_arch0          => decode_bundle(0).rs2_arch,
+            rs3_arch0          => decode_bundle(0).rs3_arch,
             rd_arch0           => decode_bundle(0).rd_arch,
             alloc_tag0         => alloc_tag0,
             has_dest0          => decode_bundle(0).has_dest,
@@ -192,10 +197,13 @@ begin
             rs1_ready0         => rs1_ready0,
             rs2_phys0          => rs2_phys0,
             rs2_ready0         => rs2_ready0,
+            rs3_phys0          => rs3_phys0,
+            rs3_ready0         => rs3_ready0,
             old_rd_phys0       => old_rd_phys0,
             ren_req1           => decode_bundle(1).valid and accept_input,
             rs1_arch1          => decode_bundle(1).rs1_arch,
             rs2_arch1          => decode_bundle(1).rs2_arch,
+            rs3_arch1          => decode_bundle(1).rs3_arch,
             rd_arch1           => decode_bundle(1).rd_arch,
             alloc_tag1         => alloc_tag1,
             has_dest1          => decode_bundle(1).has_dest,
@@ -203,6 +211,8 @@ begin
             rs1_ready1         => rs1_ready1,
             rs2_phys1          => rs2_phys1,
             rs2_ready1         => rs2_ready1,
+            rs3_phys1          => rs3_phys1,
+            rs3_ready1         => rs3_ready1,
             old_rd_phys1       => old_rd_phys1,
             cdb_valid          => rat_cdb_valid,
             cdb_tags           => rat_cdb_tags,
@@ -283,8 +293,8 @@ begin
                     out_bundle_reg(0).rs1_ready   <= rs1_ready0;
                     out_bundle_reg(0).rs2_phys    <= rs2_phys0;
                     out_bundle_reg(0).rs2_ready   <= rs2_ready0;
-                    out_bundle_reg(0).rs3_phys    <= (others => '0');
-                    out_bundle_reg(0).rs3_ready   <= '1';
+                    out_bundle_reg(0).rs3_phys    <= rs3_phys0;
+                    out_bundle_reg(0).rs3_ready   <= rs3_ready0;
                     out_bundle_reg(0).rd_phys     <= alloc_tag0 when decode_bundle(0).has_dest = '1' else (others => '0');
                     out_bundle_reg(0).rd_arch     <= decode_bundle(0).rd_arch;
                     out_bundle_reg(0).old_rd_phys <= old_rd_phys0;
@@ -327,8 +337,8 @@ begin
                     out_bundle_reg(1).rs1_ready   <= rs1_ready1;
                     out_bundle_reg(1).rs2_phys    <= rs2_phys1;
                     out_bundle_reg(1).rs2_ready   <= rs2_ready1;
-                    out_bundle_reg(1).rs3_phys    <= (others => '0');
-                    out_bundle_reg(1).rs3_ready   <= '1';
+                    out_bundle_reg(1).rs3_phys    <= rs3_phys1;
+                    out_bundle_reg(1).rs3_ready   <= rs3_ready1;
                     out_bundle_reg(1).rd_phys     <= alloc_tag1 when decode_bundle(1).has_dest = '1' else (others => '0');
                     out_bundle_reg(1).rd_arch     <= decode_bundle(1).rd_arch;
                     out_bundle_reg(1).old_rd_phys <= old_rd_phys1;
