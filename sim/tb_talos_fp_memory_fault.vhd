@@ -107,14 +107,20 @@ begin
         variable n : natural := 0;
         procedure check(valid : std_logic; arch, phys : std_logic_vector) is
             variable dest,tag : natural;
+            variable observed : std_logic_vector(31 downto 0);
         begin
             if valid='1' and unsigned(arch)/=0 then
                 dest:=to_integer(unsigned(arch)); tag:=to_integer(unsigned(phys));
                 assert n<expected'length report "Unexpected write after FP memory exception program" severity failure;
                 assert dest=expected_regs(n) and written(tag)
                     report "Unexpected physical FP memory retirement register " & integer'image(dest) & " expected x" & integer'image(expected_regs(n)) severity failure;
-                assert values(tag)=expected(n)
-                    report "Physical FP memory retirement register " & integer'image(dest) & " got " & to_hstring(values(tag)) & " expected " & to_hstring(expected(n)) severity failure;
+                observed := values(tag);
+                -- Check FS and SD independently of MPP/MPIE changed by MRET.
+                if dest=10 or dest=15 or dest=25 or dest=24 then
+                    observed := observed and x"80006000";
+                end if;
+                assert observed=expected(n)
+                    report "Physical FP memory retirement register " & integer'image(dest) & " got " & to_hstring(observed) & " expected " & to_hstring(expected(n)) severity failure;
                 report "Physical FP memory retired " & integer'image(dest) & " = " & to_hstring(values(tag));
                 n:=n+1;
             end if;
