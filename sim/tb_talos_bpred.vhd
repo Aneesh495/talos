@@ -191,6 +191,15 @@ begin
         assert btb_hit='1' and btb_target_pc=x"80005000"
             report "Lane-one-only target update lost" severity failure;
 
+        btb_update_val<='1';btb_update_pc<=x"80000020";btb_update_tgt<=x"80006000";
+        btb_second_update<=('1',x"80000040",x"80007000",'0','0');
+        wait until rising_edge(clk);wait for 1 ns;
+        btb_update_val<='0';btb_second_update<=BTB_UPDATE_ZERO;
+        btb_fetch_pc<=x"80000020";wait for 1 ns;
+        assert btb_hit='1' and btb_target_pc=x"80006000" report "First distinct set update lost" severity failure;
+        btb_fetch_pc<=x"80000040";wait for 1 ns;
+        assert btb_hit='1' and btb_target_pc=x"80007000" report "Second distinct set update lost" severity failure;
+
         -- 2. Test RAS Push and Pop
         ras_push_val  <= '1';
         ras_push_addr <= x"80000104";
