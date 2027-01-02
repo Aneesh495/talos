@@ -58,14 +58,14 @@ architecture rtl of talos_fpu_top is
     signal misc_data   : std_logic_vector(31 downto 0) := (others => '0');
     signal misc_flags  : std_logic_vector(4 downto 0) := (others => '0');
 
-    -- All non-arithmetic one-cycle operations share the same result/tag path.
+    -- Additional one-cycle operations share the same result/tag path.
     function is_misc(op : fpu_op_t) return boolean is
     begin
         case op is
             when FPU_FEQ | FPU_FLT | FPU_FLE | FPU_CVT_W_S | FPU_CVT_S_W |
                  FPU_FMIN | FPU_FMAX | FPU_FSGNJ | FPU_FSGNJN | FPU_FSGNJX |
                  FPU_FMV_X_W | FPU_FMV_W_X | FPU_FCLASS |
-                 FPU_CVT_WU_S | FPU_CVT_S_WU => return true;
+                 FPU_CVT_WU_S | FPU_CVT_S_WU | FPU_DIV => return true;
             when others => return false;
         end case;
     end function;
@@ -275,6 +275,140 @@ architecture rtl of talos_fpu_top is
         if inexact then exceptions(FP_FLAG_NX_BIT) := '1'; end if;
     end procedure;
 
+    -- Divide the normalized significands exactly; quantize subnormals
+    -- directly rather than rounding a normal significand and shifting.
+    -- The fixed-width restoring loop has no unbounded data-dependent latency.
+    procedure divide_binary32(
+        lhs, rhs : in std_logic_vector(31 downto 0);
+        mode : in std_logic_vector(2 downto 0);
+        variable result : out std_logic_vector(31 downto 0);
+        variable exceptions : out std_logic_vector(4 downto 0)
+    ) is
+        variable a, b, remn : unsigned(24 downto 0);
+        variable numerator, quotient : unsigned(47 downto 0);
+        variable retained : unsigned(24 downto 0);
+        variable twice_rem : unsigned(25 downto 0);
+        variable ea, eb, exponent : integer range -300 to 300;
+        variable scale : integer range -151 to 23;
+        variable half_or_more, above_half, inexact, increment, negative : boolean;
+    begin
+        negative := lhs(31) /= rhs(31);
+        result := (others => '0');
+        result(31) := bool_to_sl(negative);
+        exceptions := (others => '0');
+        if mode /= RM_RNE and mode /= RM_RTZ and mode /= RM_RDN and
+           mode /= RM_RUP and mode /= RM_RMM then
+            result := FP32_CANONICAL_QNAN;
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            return;
+        end if;
+        if fp_is_nan(lhs) or fp_is_nan(rhs) then
+            result := FP32_CANONICAL_QNAN;
+            if fp_is_snan(lhs) or fp_is_snan(rhs) then
+                exceptions(FP_FLAG_NV_BIT) := '1';
+            end if;
+            return;
+        elsif (fp_is_zero(lhs) and fp_is_zero(rhs)) or
+              (fp_is_inf(lhs) and fp_is_inf(rhs)) then
+            result := FP32_CANONICAL_QNAN;
+            exceptions(FP_FLAG_NV_BIT) := '1';
+            return;
+        elsif fp_is_inf(lhs) then
+            result(30 downto 23) := x"FF";
+            return;
+        elsif fp_is_zero(rhs) then
+            result(30 downto 23) := x"FF";
+            exceptions(FP_FLAG_DZ_BIT) := '1';
+            return;
+        elsif fp_is_zero(lhs) or fp_is_inf(rhs) then
+            return;
+        end if;
+
+        a := resize(unsigned('0' & lhs(22 downto 0)), a'length);
+        b := resize(unsigned('0' & rhs(22 downto 0)), b'length);
+        ea := -126; eb := -126;
+        if lhs(30 downto 23) /= x"00" then
+            a(23) := '1';
+            ea := to_integer(unsigned(lhs(30 downto 23))) - 127;
+        end if;
+        if rhs(30 downto 23) /= x"00" then
+            b(23) := '1';
+            eb := to_integer(unsigned(rhs(30 downto 23))) - 127;
+        end if;
+        for i in 1 to 23 loop
+            if a(23) = '0' then a := shift_left(a, 1); ea := ea - 1; end if;
+            if b(23) = '0' then b := shift_left(b, 1); eb := eb - 1; end if;
+        end loop;
+        exponent := ea - eb;
+        if a < b then a := shift_left(a, 1); exponent := exponent - 1; end if;
+
+        if exponent <= 127 then
+            if exponent >= -126 then scale := 23;
+            else scale := exponent + 149; end if;
+            retained := (others => '0');
+            half_or_more := false; above_half := false;
+            inexact := true;
+            if scale >= 0 then
+                numerator := shift_left(resize(a, numerator'length), scale);
+                quotient := (others => '0');
+                remn := (others => '0');
+                for i in numerator'range loop
+                    remn := shift_left(remn, 1);
+                    remn(0) := numerator(i);
+                    if remn >= b then
+                        remn := remn - b;
+                        quotient(i) := '1';
+                    end if;
+                end loop;
+                retained := resize(quotient, retained'length);
+                inexact := remn /= 0;
+                twice_rem := shift_left(resize(remn, twice_rem'length), 1);
+                half_or_more := twice_rem >= resize(b, twice_rem'length);
+                above_half := twice_rem > resize(b, twice_rem'length);
+            elsif scale = -1 then
+                -- The exact magnitude lies between half and one subnormal ulp.
+                half_or_more := true;
+                above_half := a > b;
+            end if;
+
+            increment := false;
+            case mode is
+                when RM_RNE => increment := above_half or (half_or_more and retained(0) = '1');
+                when RM_RMM => increment := half_or_more;
+                when RM_RDN => increment := negative and inexact;
+                when RM_RUP => increment := not negative and inexact;
+                when others => null;
+            end case;
+            if increment then retained := retained + 1; end if;
+            if exponent >= -126 and retained(24) = '1' then
+                retained := shift_right(retained, 1);
+                exponent := exponent + 1;
+            end if;
+
+            if exponent <= 127 then
+                if exponent >= -126 then
+                    result(30 downto 23) := std_logic_vector(to_unsigned(exponent + 127, 8));
+                elsif retained(23) = '1' then
+                    result(30 downto 23) := x"01"; -- rounded to minimum normal
+                elsif inexact then
+                    exceptions(FP_FLAG_UF_BIT) := '1'; -- tininess after rounding
+                end if;
+                result(22 downto 0) := std_logic_vector(retained(22 downto 0));
+                if inexact then exceptions(FP_FLAG_NX_BIT) := '1'; end if;
+                return;
+            end if;
+        end if;
+
+        exceptions(FP_FLAG_OF_BIT) := '1';
+        exceptions(FP_FLAG_NX_BIT) := '1';
+        if mode = RM_RNE or mode = RM_RMM or
+           (mode = RM_RUP and not negative) or (mode = RM_RDN and negative) then
+            result(30 downto 23) := x"FF";
+        else
+            result(30 downto 0) := std_logic_vector(to_unsigned(16#7F7FFFFF#,31));
+        end if;
+    end procedure;
+
 begin
 
     add_req <= req_val when flush = '0' and (fpu_op = FPU_ADD or fpu_op = FPU_SUB) else '0';
@@ -331,7 +465,9 @@ begin
                 s1_f     := src1;
                 s2_f     := src2;
 
-                if fpu_op = FPU_CVT_W_S or fpu_op = FPU_CVT_WU_S then
+                if fpu_op = FPU_DIV then
+                    divide_binary32(s1_f, s2_f, rm, res, flags);
+                elsif fpu_op = FPU_CVT_W_S or fpu_op = FPU_CVT_WU_S then
                     convert_binary32_to_word(s1_f, rm, res, flags, fpu_op = FPU_CVT_WU_S);
                 elsif fpu_op = FPU_CVT_S_W or fpu_op = FPU_CVT_S_WU then
                     convert_word_to_binary32(s1_f, rm, res, flags, fpu_op = FPU_CVT_S_WU);

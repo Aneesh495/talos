@@ -34,7 +34,7 @@ addresses similarly become illegal before rename or at actual execution.
 
 With the opt-in generic, decode distinguishes integer architectural indexes
 0–31 from floating indexes 32–63. Even f0 is a real destination, unlike x0.
-The subset supports FADD.S, FSUB.S, FMUL.S, FCVT.W.S, FCVT.S.W, FCVT.WU.S, FCVT.S.WU with signed and unsigned
+The subset supports FADD.S, FSUB.S, FMUL.S, FDIV.S, FCVT.W.S, FCVT.S.W, FCVT.WU.S, FCVT.S.WU with signed and unsigned
 word operands, FEQ.S, FLT.S, FLE.S, FMIN.S, FMAX.S, FSGNJ.S, FSGNJN.S, FSGNJX.S, FMV.X.W, FMV.W.X, FCLASS.S, FLW and FSW. All other F encodings
 remain illegal. FP and CSR work is serialized at the relevant dispatch
 boundaries: committed FS and frm are consulted before execution, static
@@ -46,7 +46,7 @@ arithmetic status is associated with the matching reorder-buffer entry and
 accrues only at successful retirement; an FP load marks FS dirty only when
 its floating destination retires, and an FP store does not itself change FS.
 No incomplete F capability bit is enabled. Remaining operations include
-division, square root and fused operations; complete F and IEEE-754 conformance
+square root and fused operations; complete F and IEEE-754 conformance
 remain unverified.
 
 ## Reference emulator
@@ -253,3 +253,33 @@ a claim of complete F support.
 See [binary32 word conversion: rounding and retirement](binary32-word-conversion.md) for the mathematical derivation, range proofs, and native verification path.
 
 `FCVT.WU.S` rounds the finite input before checking the unsigned range 0 through 2^32−1. Negative inputs that round to zero are valid (NX if inexact); negative rounded integers outside the range return zero with NV, while positive overflow and NaNs return all ones with NV. Invalid suppresses NX. `FCVT.S.WU` uses the raw unsigned magnitude, including bit 31; rounding can carry the result to exactly 2^32. Both directions use the same five static rounding modes as signed conversion and the resolved committed `frm` for dynamic mode. The 33-bit magnitude, guard, sticky, and retained parity ensure exact boundary checks without host integer overflow. The native 200-vector set covers all rounding modes, signed zeros, edge subnormals, half ties, infinities, NaNs and unsigned high-bit inputs. The physical boot uses both static and dynamic conversions, exact high-bit words, a rounded negative half and independently observed exception flags. Reserved conversion selectors remain illegal.
+
+## Standalone binary32 division
+
+Normalize both finite nonzero operands to 24-bit significands and unbiased
+exponents. Subnormal inputs are normalized by shifting their significand
+and decrementing the exponent together. For normalized magnitudes A/B,
+double A and decrement the exponent difference if A < B; the resulting
+ratio lies in [1,2). Normal results retain floor(A × 2^23 / B). The
+restoring division emits the exact remainder alongside the quotient.
+
+Tiny results are instead quantized directly in units of 2^-149. With an
+unbiased ratio exponent E, divide A × 2^(E+149) by B when E+149 is
+nonnegative. For E+149 = -1 the ratio is at least half an output unit;
+for smaller exponents it is strictly below half. No intermediate normal
+rounding occurs. Compare twice the remainder against B, with retained
+parity for nearest-even; directed modes use the result sign and nonzero
+remainder. Rounded minimum normal is not tiny. Overflow selects infinity
+or maximum finite according to the rounding mode. Canonical NaN is invalid
+only for signaling inputs, 0/0 and infinity/infinity; finite nonzero
+divided by zero sets DZ and returns signed infinity.
+
+The 48-bit restoring loop maintains remainder < B after every quotient
+bit, and its 25-bit temporary holds 2 × remainder + next bit without
+overflow. This bounded combinational path shares the existing registered
+tag/flush interface. Synthesis timing and area are not established.
+The native literal suite checks 82 pairs across five rounding modes
+against independent exact rational comparisons between adjacent binary32
+encodings; the physical boot program checks committed rounding and flags,
+with default ISA capability unchanged. Square root and fused operations
+remain outside the opt-in subset.

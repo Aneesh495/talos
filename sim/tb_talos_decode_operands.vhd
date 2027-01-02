@@ -142,7 +142,11 @@ begin
         check_fp(x"C0110353",FPU_CVT_WU_S,34,0,6,'1',"000");
         check_fp(x"C0110053",FPU_CVT_WU_S,34,0,0,'0',"000");
         check_fp(x"D014F253",FPU_CVT_S_WU,9,0,36,'1',"111");
-        check_fp_illegal(x"18100153");
+        check_illegal(x"18100153","Unimplemented FDIV.S in default ISA");
+        check_fp(x"18100153",FPU_DIV,32,33,34,'1',"000");
+        check_fp(x"18107053",FPU_DIV,32,33,32,'1',"111");
+        check_fp_illegal(x"18105153");
+        check_fp_illegal(x"18106153");
         instr<=x"0020A187"; wait for 2 ns;
         assert packet.illegal_op='1' and fp_packet.illegal_op='0' and fp_packet.fp_mem='1' and
                fp_packet.fu_type=FU_MEM and fp_packet.mem_op=MEM_LW and
@@ -164,7 +168,7 @@ begin
         assert pop_count=1 report "FP candidate serializes lane 0" severity failure;
         wait until rising_edge(clk); wait for 1 ns;
         assert decoded_bundle(0).fu_type=FU_FPU and decoded_bundle(1).valid='0' severity failure;
-        fetch_bundle(0).instr<=x"00300093"; fetch_bundle(1).instr<=x"18100153"; wait for 2 ns;
+        fetch_bundle(0).instr<=x"00300093"; fetch_bundle(1).instr<=x"18105153"; wait for 2 ns;
         assert pop_count=1 report "Illegal instruction must not enter exceptionless lane 1" severity failure;
         report "[PASS] experimental FP decoder register banks, rounding, illegal forms and lane arbitration";
         stop;
