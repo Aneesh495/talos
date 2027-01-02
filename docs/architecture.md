@@ -147,3 +147,25 @@ Talos implements an explicit physical register renaming scheme:
   - The integrated path restores the sRAT from the committed map, overlaying valid retiring destinations on the redirect edge. The live physical-register set derived from that map defines the ready and free masks.
   - The committed conditional history includes both ordered retiring conditionals before restoring speculative GHR. PHT training consumes each retired branch's saved fetch PC/history; same-counter dual updates compose. The committed RAS preserves its contents across redirects. The physical BTB trains on resolved, aligned retiring control-flow packets; the encoded target is distinct from the recovery PC. Accepted fetch hits update replacement metadata, which can be speculative.
   - This is an architectural recovery mechanism, not a measured single-cycle end-to-end latency or a full speculative checkpoint restore. See [conditional history](conditional-branch-history.md) and [return-stack occupancy](return-stack-occupancy.md).
+
+
+### Precise floating-point status transport (pre-enablement)
+
+The dedicated FPU completion channel carries its five IEEE/RISC-V status
+bits with the ROB index, physical destination and result. The reorder
+buffer records an allocation's execution class, rejects mismatched FPU
+completion tags or reused non-FPU slots, and emits status only alongside
+successful in-order retirement. A younger completion cannot change the
+architectural state while an older instruction is unresolved. Per-lane
+status bits are ORed, never reassociated with another destination.
+
+An explicitly enabled experimental CSR bank implements the fflags, frm
+and fcsr aliases and masks, sticky retired flags and FS dirty/SD behavior.
+The normal core leaves that generic disabled: FCSR and FS are not writable
+in that bank, F instructions remain illegal, and MISA remains RV32IM.
+A real commit-top test drives reversed native ROB completion, dual
+retirement, wrong-path flush, a flag-free retired result, and compares
+alias accesses to an independent disabled bank. The execution unit's flags
+are already routed through the real core CDB. These are status transport
+and retirement prerequisites, not architectural F instruction execution
+or a claim of complete floating-point CSR/rounding compliance.
