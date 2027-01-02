@@ -28,6 +28,9 @@ architecture sim of tb_talos_rename is
     signal rename_ready  : std_logic;
     signal cdb_bus       : cdb_bus_t := (others => CDB_ENTRY_ZERO);
     signal rename_bundle : rename_bundle_t;
+    signal fl_req0, fl_req1, fl_ready, fl_restore, fl_free : std_logic := '0';
+    signal fl_tag0, fl_tag1, fl_free_tag : std_logic_vector(PHYS_REG_BITS-1 downto 0) := (others => '0');
+    signal fl_mask, fl_restore_mask : std_logic_vector(PHYS_REG_COUNT-1 downto 0) := (others => '0');
 
 begin
 
@@ -61,7 +64,24 @@ begin
             rename_bundle     => rename_bundle
         );
 
+    allocator : entity work.talos_free_list
+        port map (
+            clk => clk, rst_n => rst_n, alloc_req0 => fl_req0, alloc_req1 => fl_req1,
+            alloc_tag0 => fl_tag0, alloc_tag1 => fl_tag1, alloc_ready => fl_ready,
+            commit_free_val0 => fl_free, commit_free_tag0 => fl_free_tag,
+            commit_free_val1 => '0', commit_free_tag1 => (others => '0'),
+            restore_valid => fl_restore, restore_mask => fl_restore_mask, current_mask => fl_mask
+        );
+
     process
+        variable errors : natural := 0;
+        procedure verify(ok : boolean; label_text : string) is
+        begin
+            if not ok then
+                errors := errors + 1;
+                report label_text severity note;
+            end if;
+        end procedure;
         variable tag10, tag11 : std_logic_vector(PHYS_REG_BITS-1 downto 0);
     begin
         report "[TEST] Starting tb_talos_rename verification...";
@@ -145,6 +165,60 @@ begin
         cdb_bus <= (others => CDB_ENTRY_ZERO);
         stall <= '0';
 
+        -- A lane-one-only destination must receive the first free tag.
+        fl_restore <= '1';
+        fl_restore_mask <= (63 => '1', 0 => '1', others => '0');
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(fl_mask(0) = '0', "Restore may not mark p0 free");
+        fl_restore <= '0';
+        fl_req1 <= '1';
+        wait for 1 ns;
+        verify(fl_ready = '1' and unsigned(fl_tag1) = 63, "Only lane one must be granted p63");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(fl_mask(63) = '0' and fl_ready = '0', "Lane one must consume its grant");
+
+        -- An unadmitted pair cannot consume the sole available tag.
+        fl_req1 <= '0';
+        fl_restore <= '1';
+        fl_restore_mask <= (63 => '1', others => '0');
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        fl_restore <= '0';
+        fl_req0 <= '1';
+        fl_req1 <= '1';
+        wait for 1 ns;
+        verify(fl_ready = '0', "A pair needs two free registers");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(fl_mask(63) = '1', "Rejected pair must preserve its only free register");
+        fl_free <= '1';
+        fl_free_tag <= std_logic_vector(to_unsigned(62, PHYS_REG_BITS));
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        fl_free <= '0';
+        verify(fl_ready = '1' and unsigned(fl_tag0) = 62 and unsigned(fl_tag1) = 63,
+            "Retirement supplies a later pair of distinct grants");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(fl_mask = (fl_mask'range => '0'), "Accepted pair consumes both grants");
+        fl_req0 <= '0';
+        fl_req1 <= '0';
+
+        -- Exercise the actual rename pipeline with lane zero valid but destinationless.
+        decode_bundle(0).valid <= '1';
+        decode_bundle(1).valid <= '1';
+        decode_bundle(1).rd_arch <= "01110";
+        decode_bundle(1).has_dest <= '1';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(rename_bundle(0).rd_phys = (PHYS_REG_BITS-1 downto 0 => '0') and
+            unsigned(rename_bundle(1).rd_phys) = 36, "Pipeline lane one must allocate the lowest remaining tag");
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+
+        report "Allocation admission failures: " & natural'image(errors);
+        assert errors = 0 report "Free-list admission controls failed" severity failure;
         report "[PASS] tb_talos_rename verification successful.";
         std.env.stop;
     end process;
