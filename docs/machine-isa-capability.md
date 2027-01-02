@@ -34,7 +34,7 @@ addresses similarly become illegal before rename or at actual execution.
 
 With the opt-in generic, decode distinguishes integer architectural indexes
 0–31 from floating indexes 32–63. Even f0 is a real destination, unlike x0.
-The subset supports FADD.S, FSUB.S, FMUL.S, FDIV.S, FCVT.W.S, FCVT.S.W, FCVT.WU.S, FCVT.S.WU with signed and unsigned
+The subset supports FADD.S, FSUB.S, FMUL.S, FDIV.S, FSQRT.S, FCVT.W.S, FCVT.S.W, FCVT.WU.S, FCVT.S.WU with signed and unsigned
 word operands, FEQ.S, FLT.S, FLE.S, FMIN.S, FMAX.S, FSGNJ.S, FSGNJN.S, FSGNJX.S, FMV.X.W, FMV.W.X, FCLASS.S, FLW and FSW. All other F encodings
 remain illegal. FP and CSR work is serialized at the relevant dispatch
 boundaries: committed FS and frm are consulted before execution, static
@@ -46,7 +46,7 @@ arithmetic status is associated with the matching reorder-buffer entry and
 accrues only at successful retirement; an FP load marks FS dirty only when
 its floating destination retires, and an FP store does not itself change FS.
 No incomplete F capability bit is enabled. Remaining operations include
-square root and fused operations; complete F and IEEE-754 conformance
+fused operations; complete F and IEEE-754 conformance
 remain unverified.
 
 ## Reference emulator
@@ -283,3 +283,28 @@ against independent exact rational comparisons between adjacent binary32
 encodings. `python3 tools/harness/test_fpu_division_oracle.py` independently recomputes every committed literal using exact Python fractions and checks each operand pair has all five modes. `make check` runs it automatically before native simulation; the physical boot program checks committed rounding and flags,
 with default ISA capability unchanged. Square root and fused operations
 remain outside the opt-in subset.
+
+## Standalone binary32 square root
+
+For positive finite input, normalize A × 2^(E−23), where A has 24 bits.
+For odd E, double A and decrement E; the square-root exponent is now E/2.
+The desired retained significand is floor(sqrt(A × 2^23)), with exact
+48-bit integer radicand N. The restoring radix-4 loop consumes two bits
+at a time. If the partial prefix is q²+r with 0≤r<2q+1, appending a base-4
+digit d gives (2q)²+(4r+d). Trial 4q+1 is the extra square contribution
+of appending root bit one. Subtract it when permitted; otherwise append
+zero. Induction gives N=q²+r with 0≤r<2q+1 after exactly 24 iterations.
+
+Compare 4r with 4q+1 to decide whether sqrt(N) exceeds q+1/2. Equality is
+impossible for integers, so RNE and RMM agree. RUP increments for any
+nonzero r; RDN and RTZ truncate positive finite results. Every finite
+positive binary32 square root is normal, so it cannot raise OF or UF.
+Exact roots raise no flags, negative zero is preserved, negative nonzero
+inputs including negative infinity raise NV, and signaling NaNs raise NV.
+
+The independent rational Python checker compares the source to squares
+of adjacent exact binary32 magnitudes and their exact midpoint rather
+than implementing a restoring root. The native 270 controls include
+five rounding modes across 54 inputs; physical retirement exercises
+dynamic RDN, static RUP, exact roots, signed zero and invalid negative
+inputs. Timing and area of the combinational datapath are not established.

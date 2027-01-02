@@ -66,7 +66,7 @@ The test suite in `sim/` contains 35 dedicated self-checking VHDL testbenches co
 | `tb_talos_fifo.vhd` | `talos_fifo.vhd` | Dual-port FIFO, full/empty flag transitions, wrap-around pointers, simultaneous read/write. |
 | `tb_talos_alu.vhd` | `talos_alu.vhd` | 32-bit arithmetic, logic, barrel shifters (SLL, SRL, SRA), SLT/SLTU comparisons. |
 | `tb_talos_muldiv.vhd` | `talos_multiplier.vhd`, `talos_divider.vhd` | Signed/unsigned multiply and divide examples, with simultaneous completion arbitration. |
-| `tb_talos_fpu.vhd` | `talos_fpu_top.vhd` | 400 binary32 add/subtract and 230 multiplication rounding/exception controls; 410 division controls; signed/unsigned word conversions and comparisons; tagged adjacent issues and flush recovery. Square root is not implemented. |
+| `tb_talos_fpu.vhd` | `talos_fpu_top.vhd` | 400 binary32 add/subtract and 230 multiplication rounding/exception controls; 410 division and 270 square-root controls; signed/unsigned word conversions and comparisons; tagged adjacent issues and flush recovery. |
 | `tb_talos_bpred.vhd` | `talos_gshare.vhd`, `talos_btb.vhd`, `talos_ras.vhd` | PHT training, dual ordered same-set BTB writes and accepted-hit recency, plus RAS push/pop/recovery. Physical front/ROB/IRQ tests independently cover retirement-qualified targets. |
 | `tb_talos_rename.vhd` | `talos_rename.vhd`, `talos_rat.vhd`, `talos_free_list.vhd`, `talos_checkpoint.vhd` | Speculative RAT allocation, intra-cycle RAW forwarding between dual instructions, snapshot checkpoint restore. |
 | `tb_talos_rs.vhd` | `talos_rs_alu.vhd`, `talos_rs_mem.vhd`, `talos_rs_muldiv.vhd`, `talos_rs_fpu.vhd` | Distributed RS entry allocation, CDB operand wakeup, oldest-first grant arbitration. |
