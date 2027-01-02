@@ -15,7 +15,8 @@ entity talos_rat is
     generic (
         ARCH_REGS   : integer := 32;
         PHYS_REGS   : integer := 64;
-        TAG_BITS    : integer := 6
+        TAG_BITS    : integer := 6;
+        ARCH_BITS   : integer := ARCH_REG_BITS
     );
     port (
         clk               : in  std_logic;
@@ -23,9 +24,9 @@ entity talos_rat is
 
         -- Instruction 0 Rename Ports
         ren_req0          : in  std_logic;
-        rs1_arch0         : in  std_logic_vector(ARCH_REG_BITS-1 downto 0);
-        rs2_arch0         : in  std_logic_vector(ARCH_REG_BITS-1 downto 0);
-        rd_arch0          : in  std_logic_vector(ARCH_REG_BITS-1 downto 0);
+        rs1_arch0         : in  std_logic_vector(ARCH_BITS-1 downto 0);
+        rs2_arch0         : in  std_logic_vector(ARCH_BITS-1 downto 0);
+        rd_arch0          : in  std_logic_vector(ARCH_BITS-1 downto 0);
         alloc_tag0        : in  std_logic_vector(TAG_BITS-1 downto 0);
         has_dest0         : in  std_logic;
 
@@ -37,9 +38,9 @@ entity talos_rat is
 
         -- Instruction 1 Rename Ports
         ren_req1          : in  std_logic;
-        rs1_arch1         : in  std_logic_vector(ARCH_REG_BITS-1 downto 0);
-        rs2_arch1         : in  std_logic_vector(ARCH_REG_BITS-1 downto 0);
-        rd_arch1          : in  std_logic_vector(ARCH_REG_BITS-1 downto 0);
+        rs1_arch1         : in  std_logic_vector(ARCH_BITS-1 downto 0);
+        rs2_arch1         : in  std_logic_vector(ARCH_BITS-1 downto 0);
+        rd_arch1          : in  std_logic_vector(ARCH_BITS-1 downto 0);
         alloc_tag1        : in  std_logic_vector(TAG_BITS-1 downto 0);
         has_dest1         : in  std_logic;
 
@@ -50,7 +51,8 @@ entity talos_rat is
         old_rd_phys1      : out std_logic_vector(TAG_BITS-1 downto 0);
 
         -- Common Data Bus Snooping (Ready Bit Updates)
-        cdb_bus           : in  cdb_bus_t;
+        cdb_valid         : in  std_logic_vector(CDB_CHANNELS-1 downto 0);
+        cdb_tags          : in  std_logic_vector(CDB_CHANNELS*TAG_BITS-1 downto 0);
 
         -- Checkpoint / Recovery Interface
         restore_valid     : in  std_logic;
@@ -76,21 +78,36 @@ architecture rtl of talos_rat is
     end function init_rat;
 
     signal rat_table  : rat_array_t := init_rat;
-    signal ready_mask : std_logic_vector(PHYS_REGS-1 downto 0) := (
-        0 => '1', -- p0 (x0) is hardwired zero and always ready
-        31 downto 1 => '1',
-        others => '0'
-    );
+    function init_ready return std_logic_vector is
+        variable mask : std_logic_vector(PHYS_REGS-1 downto 0) := (others => '0');
+    begin
+        for i in mask'range loop
+            if i < ARCH_REGS then mask(i) := '1'; end if;
+        end loop;
+        return mask;
+    end function;
+    function required_bits(entries : integer) return natural is
+        variable n : integer := entries-1;
+        variable bits : natural := 0;
+    begin
+        while n > 0 loop
+            n := n / 2;
+            bits := bits + 1;
+        end loop;
+        return bits;
+    end function;
+    signal ready_mask : std_logic_vector(PHYS_REGS-1 downto 0) := init_ready;
 
     -- A consumer renamed on the completion edge must see the broadcast
     -- before the sequential ready mask has been updated.
     function ready_with_cdb(tag : std_logic_vector(TAG_BITS-1 downto 0);
                             mask : std_logic_vector(PHYS_REGS-1 downto 0);
-                            broadcasts : cdb_bus_t) return std_logic is
+                            valids : std_logic_vector(CDB_CHANNELS-1 downto 0);
+                            tags : std_logic_vector(CDB_CHANNELS*TAG_BITS-1 downto 0)) return std_logic is
     begin
         if unsigned(tag) = 0 then return '1'; end if;
-        for c in broadcasts'range loop
-            if broadcasts(c).valid = '1' and broadcasts(c).phys_tag = tag then
+        for c in valids'range loop
+            if valids(c) = '1' and tags((c+1)*TAG_BITS-1 downto c*TAG_BITS) = tag then
                 return '1';
             end if;
         end loop;
@@ -98,6 +115,10 @@ architecture rtl of talos_rat is
     end function;
 
 begin
+
+    assert ARCH_REGS >= 1 and PHYS_REGS >= ARCH_REGS and
+        TAG_BITS >= required_bits(PHYS_REGS) and ARCH_BITS >= required_bits(ARCH_REGS)
+        report "Register alias table geometry cannot represent its mappings" severity failure;
 
     -- Flatten table for checkpointing
     process(rat_table, ready_mask)
@@ -111,7 +132,7 @@ begin
     end process;
 
     -- Instruction 0 Renaming (Pure RAT lookup)
-    process(rs1_arch0, rs2_arch0, rd_arch0, rat_table, ready_mask, cdb_bus)
+    process(rs1_arch0, rs2_arch0, rd_arch0, rat_table, ready_mask, cdb_valid, cdb_tags)
         variable idx_rs1 : integer range 0 to ARCH_REGS-1;
         variable idx_rs2 : integer range 0 to ARCH_REGS-1;
         variable idx_rd  : integer range 0 to ARCH_REGS-1;
@@ -126,15 +147,15 @@ begin
         p_rs2 := rat_table(idx_rs2);
 
         rs1_phys0    <= p_rs1;
-        rs1_ready0   <= ready_with_cdb(p_rs1, ready_mask, cdb_bus);
+        rs1_ready0   <= ready_with_cdb(p_rs1, ready_mask, cdb_valid, cdb_tags);
         rs2_phys0    <= p_rs2;
-        rs2_ready0   <= ready_with_cdb(p_rs2, ready_mask, cdb_bus);
+        rs2_ready0   <= ready_with_cdb(p_rs2, ready_mask, cdb_valid, cdb_tags);
         old_rd_phys0 <= rat_table(idx_rd);
     end process;
 
     -- Instruction 1 Renaming (With Intra-Cycle Forwarding from Instruction 0)
     process(rs1_arch1, rs2_arch1, rd_arch1, rat_table, ready_mask,
-            ren_req0, has_dest0, rd_arch0, alloc_tag0, cdb_bus)
+            ren_req0, has_dest0, rd_arch0, alloc_tag0, cdb_valid, cdb_tags)
         variable idx_rs1 : integer range 0 to ARCH_REGS-1;
         variable idx_rs2 : integer range 0 to ARCH_REGS-1;
         variable idx_rd  : integer range 0 to ARCH_REGS-1;
@@ -153,7 +174,7 @@ begin
             r1_rdy := '0'; -- Freshly allocated in same cycle, not yet ready
         else
             p_rs1  := rat_table(idx_rs1);
-            r1_rdy := ready_with_cdb(p_rs1, ready_mask, cdb_bus);
+            r1_rdy := ready_with_cdb(p_rs1, ready_mask, cdb_valid, cdb_tags);
         end if;
 
         if ren_req0 = '1' and has_dest0 = '1' and to_integer(unsigned(rd_arch0)) /= 0 and rs2_arch1 = rd_arch0 then
@@ -161,7 +182,7 @@ begin
             r2_rdy := '0';
         else
             p_rs2  := rat_table(idx_rs2);
-            r2_rdy := ready_with_cdb(p_rs2, ready_mask, cdb_bus);
+            r2_rdy := ready_with_cdb(p_rs2, ready_mask, cdb_valid, cdb_tags);
         end if;
 
         rs1_phys1  <= p_rs1;
@@ -185,7 +206,7 @@ begin
     begin
         if rst_n = '0' then
             rat_table  <= init_rat;
-            ready_mask <= (0 => '1', 31 downto 1 => '1', others => '0');
+            ready_mask <= init_ready;
         elsif rising_edge(clk) then
             if restore_valid = '1' then
                 -- Single-cycle branch misprediction restoration
@@ -199,8 +220,8 @@ begin
 
                 -- 1. SNOOP CDB BROADCASTS: Wake up completed physical registers
                 for c in 0 to CDB_CHANNELS-1 loop
-                    if cdb_bus(c).valid = '1' then
-                        cdb_tag := to_integer(unsigned(cdb_bus(c).phys_tag));
+                    if cdb_valid(c) = '1' then
+                        cdb_tag := to_integer(unsigned(cdb_tags((c+1)*TAG_BITS-1 downto c*TAG_BITS)));
                         if cdb_tag /= 0 then
                             ready_next(cdb_tag) := '1';
                         end if;

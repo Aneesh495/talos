@@ -28,7 +28,7 @@ Talos is a synthesizable, dual-issue speculative out-of-order execution processo
   - 16-entry Load Queue (LQ) and 16-entry Store Queue (SQ).
   - Speculative byte-level store-to-load forwarding crossbar with arbitrary sub-word alignment.
   - Memory order disambiguation violation monitor with pipeline replay trigger.
-  - 8 KB 4-way set-associative non-blocking L1 data cache with 16-target MSHR bank with serialized backing reads and pseudo-LRU replacement tree.
+  - 8 KB 4-way set-associative non-blocking L1 data cache with sixteen shared load-target slots in the integrated core and serialized backing reads (the standalone MSHR entity defaults to four entries) and pseudo-LRU replacement tree.
   - 8 KB 2-way set-associative L1 instruction cache with burst refill engine.
 - **System Fabric**:
   - Full AXI4-Full master burst controller for cache line refills and evictions.
@@ -135,6 +135,7 @@ Talos implements an explicit physical register renaming scheme:
 - 32 architectural registers (`x0` through `x31`) are mapped to a pool of 64 physical registers (`p0` through `p63`).
 - At system reset, architectural register `xi` is mapped to physical register `pi` in both the Speculative Register Alias Table (sRAT) and the Committed Register Alias Table (cRAT).
 - Physical registers `p32` through `p63` are initialized into the Physical Register Free List.
+- The isolated free-list and alias-table entities support configurable bank geometry. The native rename testbench exhausts an 8-entry allocator and a 128-entry allocator with 64 initial mappings, then tests a 64-address/128-tag speculative and committed table through WAW/RAW forwarding, full-width completion and rollback. The production rename wrapper still uses the package's 32 integer architectural addresses and 64 physical tags; these component tests are not a widened CPU or architectural RV32F acceptance test. RAT completion inputs are packed per channel at the configured tag width (`cdb_valid`, `cdb_tags`); the existing wrapper adapts its CDB record bus without truncating the default tag width.
 - When an instruction with a destination register is dispatched:
   1. A new physical register `P_new` is popped from the Free List.
   2. The old mapping `P_old` in the sRAT is recorded in the allocated Reorder Buffer entry.
