@@ -28,6 +28,7 @@ architecture sim of tb_talos_rename is
     signal rename_ready  : std_logic;
     signal cdb_bus       : cdb_bus_t := (others => CDB_ENTRY_ZERO);
     signal rename_bundle : rename_bundle_t;
+    signal rename_rollback, rename_precise : std_logic := '0';
     signal retire_valid, retire_branch : std_logic := '0';
     signal retire_arch : std_logic_vector(ARCH_REG_BITS-1 downto 0) := (others => '0');
     signal retire_phys, retire_old : std_logic_vector(PHYS_REG_BITS-1 downto 0) := (others => '0');
@@ -74,8 +75,9 @@ begin
             current_ghr       => (others => '0'),
             current_tos       => (others => '0'),
             cdb_bus           => cdb_bus,
-            rollback_valid    => '0',
+            rollback_valid    => rename_rollback,
             rollback_id       => (others => '0'),
+            retire_recovery_mode => rename_precise,
             commit_val0       => retire_valid,
             commit_rd_arch0   => retire_arch,
             commit_rd_phys0   => retire_phys,
@@ -101,7 +103,7 @@ begin
         );
 
     wide_allocator : entity work.talos_free_list
-        generic map (TOTAL_PREGS => 128, TAG_BITS => 7)
+        generic map (TOTAL_PREGS => 128, TAG_BITS => 7, INITIAL_ARCH_REGS => 32)
         port map (
             clk => clk, rst_n => rst_n, alloc_req0 => wide_req0, alloc_req1 => wide_req1,
             alloc_tag0 => wide_tag0, alloc_tag1 => wide_tag1, alloc_ready => wide_ready,
@@ -199,18 +201,18 @@ begin
         -- Instruction 0: addi a0, zero, 10 (rd_arch=10, rs1_arch=0)
         decode_bundle(0).valid     <= '1';
         decode_bundle(0).pc        <= x"80000000";
-        decode_bundle(0).rd_arch   <= "01010"; -- 10 (a0)
+        decode_bundle(0).rd_arch   <= "001010"; -- 10 (a0)
         decode_bundle(0).has_dest  <= '1';
-        decode_bundle(0).rs1_arch  <= "00000"; -- 0 (zero)
-        decode_bundle(0).rs2_arch  <= "00000";
+        decode_bundle(0).rs1_arch  <= "000000"; -- 0 (zero)
+        decode_bundle(0).rs2_arch  <= "000000";
 
         -- Instruction 1: addi a1, a0, 5 (rd_arch=11, rs1_arch=10 -> intra-cycle RAW dependence on inst 0!)
         decode_bundle(1).valid     <= '1';
         decode_bundle(1).pc        <= x"80000004";
-        decode_bundle(1).rd_arch   <= "01011"; -- 11 (a1)
+        decode_bundle(1).rd_arch   <= "001011"; -- 11 (a1)
         decode_bundle(1).has_dest  <= '1';
-        decode_bundle(1).rs1_arch  <= "01010"; -- 10 (a0)
-        decode_bundle(1).rs2_arch  <= "00000";
+        decode_bundle(1).rs1_arch  <= "001010"; -- 10 (a0)
+        decode_bundle(1).rs2_arch  <= "000000";
 
         wait until rising_edge(clk);
         wait for 1 ns;
@@ -218,8 +220,8 @@ begin
         -- Verify physical registers were allocated
         assert rename_bundle(0).valid = '1' report "Inst 0 rename invalid" severity failure;
         assert rename_bundle(1).valid = '1' report "Inst 1 rename invalid" severity failure;
-        assert unsigned(rename_bundle(0).rd_phys) >= 32 report "Inst 0 rd_phys should be speculative" severity failure;
-        assert unsigned(rename_bundle(1).rd_phys) >= 32 report "Inst 1 rd_phys should be speculative" severity failure;
+        assert unsigned(rename_bundle(0).rd_phys) >= ARCH_REG_COUNT report "Inst 0 rd_phys should be speculative" severity failure;
+        assert unsigned(rename_bundle(1).rd_phys) >= ARCH_REG_COUNT report "Inst 1 rd_phys should be speculative" severity failure;
         assert rename_bundle(0).rd_phys /= rename_bundle(1).rd_phys report "Allocated tags should be distinct" severity failure;
 
         -- Verify intra-cycle forwarding: rs1_phys of inst 1 must match rd_phys of inst 0!
@@ -234,9 +236,9 @@ begin
         -- The producer result arrives on the exact edge on which a new
         -- consumer is renamed. The next-stage packet must carry readiness.
         decode_bundle(0).valid <= '1';
-        decode_bundle(0).rd_arch <= "01100";
+        decode_bundle(0).rd_arch <= "001100";
         decode_bundle(0).has_dest <= '1';
-        decode_bundle(0).rs1_arch <= "01010";
+        decode_bundle(0).rs1_arch <= "001010";
         cdb_bus(0).valid <= '1';
         cdb_bus(0).phys_tag <= tag10;
         wait until rising_edge(clk);
@@ -250,9 +252,9 @@ begin
         -- A result also may arrive while a renamed consumer is held by
         -- downstream backpressure, before it can be allocated into the RS.
         decode_bundle(0).valid <= '1';
-        decode_bundle(0).rd_arch <= "01101";
+        decode_bundle(0).rd_arch <= "001101";
         decode_bundle(0).has_dest <= '1';
-        decode_bundle(0).rs1_arch <= "01011";
+        decode_bundle(0).rs1_arch <= "001011";
         wait until rising_edge(clk);
         wait for 1 ns;
         assert rename_bundle(0).rs1_phys = tag11 and rename_bundle(0).rs1_ready = '0'
@@ -312,12 +314,12 @@ begin
         -- Exercise the actual rename pipeline with lane zero valid but destinationless.
         decode_bundle(0).valid <= '1';
         decode_bundle(1).valid <= '1';
-        decode_bundle(1).rd_arch <= "01110";
+        decode_bundle(1).rd_arch <= "001110";
         decode_bundle(1).has_dest <= '1';
         wait until rising_edge(clk);
         wait for 1 ns;
         verify(rename_bundle(0).rd_phys = (PHYS_REG_BITS-1 downto 0 => '0') and
-            unsigned(rename_bundle(1).rd_phys) = 36, "Pipeline lane one must allocate the lowest remaining tag");
+            unsigned(rename_bundle(1).rd_phys) = ARCH_REG_COUNT + 4, "Pipeline lane one must allocate the lowest remaining tag");
         decode_bundle <= (others => DECODE_PKT_ZERO);
 
         report "Allocation admission failures: " & natural'image(errors);
@@ -331,15 +333,15 @@ begin
         rst_n <= '1';
         decode_bundle(0).valid <= '1';
         decode_bundle(0).has_dest <= '1';
-        decode_bundle(0).rd_arch <= "00001";
+        decode_bundle(0).rd_arch <= "000001";
         decode_bundle(1).valid <= '1';
         decode_bundle(1).has_dest <= '1';
-        decode_bundle(1).rd_arch <= "00010";
-        for i in 0 to 15 loop
+        decode_bundle(1).rd_arch <= "000010";
+        for i in 0 to (PHYS_REG_COUNT-ARCH_REG_COUNT)/2-1 loop
             wait until rising_edge(clk);
             wait for 1 ns;
-            verify(unsigned(rename_bundle(0).rd_phys) = 32 + 2*i and
-                unsigned(rename_bundle(1).rd_phys) = 33 + 2*i, "Unique grants while draining the bank");
+            verify(unsigned(rename_bundle(0).rd_phys) = ARCH_REG_COUNT + 2*i and
+                unsigned(rename_bundle(1).rd_phys) = ARCH_REG_COUNT + 1 + 2*i, "Unique grants while draining the bank");
         end loop;
         verify(rename_ready = '0', "Exhausted integrated bank must backpressure decode");
         wait until rising_edge(clk);
@@ -347,8 +349,8 @@ begin
         verify(rename_bundle(0).valid = '0' and rename_bundle(1).valid = '0',
             "Denied rename input must become a bubble after output consumption");
         retire_valid <= '1';
-        retire_arch <= "00001";
-        retire_phys <= std_logic_vector(to_unsigned(32, PHYS_REG_BITS));
+        retire_arch <= "000001";
+        retire_phys <= std_logic_vector(to_unsigned(ARCH_REG_COUNT, PHYS_REG_BITS));
         retire_old <= std_logic_vector(to_unsigned(1, PHYS_REG_BITS));
         wait until rising_edge(clk);
         wait for 1 ns;
@@ -356,8 +358,8 @@ begin
         verify(rename_ready = '0' and rename_bundle(0).valid = '0',
             "One retiring tag cannot admit a pair or mutate the RAT");
         retire_valid <= '1';
-        retire_arch <= "00010";
-        retire_phys <= std_logic_vector(to_unsigned(33, PHYS_REG_BITS));
+        retire_arch <= "000010";
+        retire_phys <= std_logic_vector(to_unsigned(ARCH_REG_COUNT+1, PHYS_REG_BITS));
         retire_old <= std_logic_vector(to_unsigned(2, PHYS_REG_BITS));
         wait until rising_edge(clk);
         wait for 1 ns;
@@ -372,8 +374,8 @@ begin
         wait until rising_edge(clk);
         wait for 1 ns;
         verify(rename_bundle(0).valid = '1' and unsigned(rename_bundle(0).rd_phys) = 1 and
-            unsigned(rename_bundle(0).old_rd_phys) = 62 and unsigned(rename_bundle(1).rd_phys) = 2 and
-            unsigned(rename_bundle(1).old_rd_phys) = 63,
+            unsigned(rename_bundle(0).old_rd_phys) = PHYS_REG_COUNT-2 and unsigned(rename_bundle(1).rd_phys) = 2 and
+            unsigned(rename_bundle(1).old_rd_phys) = PHYS_REG_COUNT-1,
             "Retried pair must receive freed tags and the unchanged old RAT mappings");
 
         -- Checkpoint saturation is independent of the physical bank.
@@ -391,7 +393,7 @@ begin
                 "Every branch consumes a distinct checkpoint");
         end loop;
         decode_bundle(0).has_dest <= '1';
-        decode_bundle(0).rd_arch <= "00011";
+        decode_bundle(0).rd_arch <= "000011";
         wait for 1 ns;
         verify(rename_ready = '0', "Checkpoint saturation blocks a branch with destination");
         wait until rising_edge(clk);
@@ -404,7 +406,7 @@ begin
         verify(rename_ready = '1', "Released checkpoint admits the pending branch");
         wait until rising_edge(clk);
         wait for 1 ns;
-        verify(rename_bundle(0).valid = '1' and unsigned(rename_bundle(0).rd_phys) = 32 and
+        verify(rename_bundle(0).valid = '1' and unsigned(rename_bundle(0).rd_phys) = ARCH_REG_COUNT and
             unsigned(rename_bundle(0).old_rd_phys) = 3 and unsigned(rename_bundle(0).ckpt_id) = 0,
             "Checkpoint-blocked branch retained the original RAT and free register");
 
@@ -561,6 +563,59 @@ begin
         for k in wide_prf_read'range loop
             verify(wide_prf_read(k) = x"00000000", "Expanded register file clears on reset");
         end loop;
+
+        -- Inject an upper-bank index at the actual rename interface without
+        -- enabling any FP instruction in the architectural decoder.
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        rst_n <= '0';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        rst_n <= '1';
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rd_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        decode_bundle(1).valid <= '1';
+        decode_bundle(1).has_dest <= '1';
+        decode_bundle(1).rd_arch <= std_logic_vector(to_unsigned(1,ARCH_REG_BITS));
+        decode_bundle(1).rs1_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(unsigned(rename_bundle(0).rd_phys)=64 and unsigned(rename_bundle(0).old_rd_phys)=32 and
+            unsigned(rename_bundle(1).rd_phys)=65 and unsigned(rename_bundle(1).rs1_phys)=64,
+            "Reserved f0 index renames independently from x0 and forwards to the next lane");
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        retire_valid <= '1';
+        retire_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        retire_phys <= std_logic_vector(to_unsigned(64,PHYS_REG_BITS));
+        retire_old <= std_logic_vector(to_unsigned(32,PHYS_REG_BITS));
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        retire_valid <= '0';
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rd_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(unsigned(rename_bundle(0).rd_phys)=32 and unsigned(rename_bundle(0).old_rd_phys)=64,
+            "Retired upper-slot mapping permits reuse of its previous physical tag");
+        decode_bundle <= (others => DECODE_PKT_ZERO);
+        rename_precise <= '1';
+        rename_rollback <= '1';
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        rename_rollback <= '0';
+        rename_precise <= '0';
+        decode_bundle(0).valid <= '1';
+        decode_bundle(0).has_dest <= '1';
+        decode_bundle(0).rd_arch <= std_logic_vector(to_unsigned(2,ARCH_REG_BITS));
+        decode_bundle(0).rs1_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        decode_bundle(0).rs2_arch <= (others=>'0');
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        verify(unsigned(rename_bundle(0).rs1_phys)=64 and rename_bundle(0).rs1_ready='1' and
+            unsigned(rename_bundle(0).rs2_phys)=0 and rename_bundle(0).rs2_ready='1' and
+            unsigned(rename_bundle(0).rd_phys)=32 and unsigned(rename_bundle(0).old_rd_phys)=2,
+            "Precise recovery preserves the committed upper mapping and reclaims only uncommitted tags");
 
         report "Integrated rename admission failures: " & natural'image(errors);
         assert errors = 0 report "Free-list admission controls failed" severity failure;

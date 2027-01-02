@@ -13,8 +13,8 @@ use work.talos_pkg.all;
 
 entity talos_crat is
     generic (
-        ARCH_REGS : integer := 32;
-        TAG_BITS  : integer := 6;
+        ARCH_REGS : integer := ARCH_REG_COUNT;
+        TAG_BITS  : integer := PHYS_REG_BITS;
         ARCH_BITS : integer := ARCH_REG_BITS
     );
     port (

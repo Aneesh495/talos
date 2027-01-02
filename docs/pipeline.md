@@ -62,7 +62,7 @@ Fetch      Decode     Rename     Dispatch   Issue      Execute    Memory     Com
 - **Arbitration**: Age-based priority encoders pick the oldest ready instructions each cycle to issue to execution units.
 
 ### Stage 6: Execute (EX)
-- **Multi-Port Physical Register File Read**: Operands are fetched from the 64-entry PRF.
+- **Multi-Port Physical Register File Read**: Operands are fetched from the 128-entry PRF.
 - **Execution Units**:
   - ALU 0 and Branch Unit (single-cycle arithmetic, logic, and branch condition evaluation).
   - ALU 1 (single-cycle integer ALU).

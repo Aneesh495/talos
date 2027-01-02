@@ -26,15 +26,15 @@ architecture sim of tb_talos_rob is
     -- Allocation interface
     signal alloc_val0     : std_logic := '0';
     signal alloc_pc0      : std_logic_vector(31 downto 0) := x"80000000";
-    signal alloc_rd_arch0 : std_logic_vector(4 downto 0)  := "01010"; -- a0
-    signal alloc_rd_phys0 : std_logic_vector(5 downto 0)  := "100000"; -- p32
-    signal alloc_old_phys0: std_logic_vector(5 downto 0)  := "001010"; -- p10
+    signal alloc_rd_arch0 : std_logic_vector(ARCH_REG_BITS-1 downto 0)  := "001010"; -- a0
+    signal alloc_rd_phys0 : std_logic_vector(PHYS_REG_BITS-1 downto 0)  := "0100000"; -- p32
+    signal alloc_old_phys0: std_logic_vector(PHYS_REG_BITS-1 downto 0)  := "0001010"; -- p10
 
     signal alloc_val1     : std_logic := '0';
     signal alloc_pc1      : std_logic_vector(31 downto 0) := x"80000004";
-    signal alloc_rd_arch1 : std_logic_vector(4 downto 0)  := "01011"; -- a1
-    signal alloc_rd_phys1 : std_logic_vector(5 downto 0)  := "100001"; -- p33
-    signal alloc_old_phys1: std_logic_vector(5 downto 0)  := "001011"; -- p11
+    signal alloc_rd_arch1 : std_logic_vector(ARCH_REG_BITS-1 downto 0)  := "001011"; -- a1
+    signal alloc_rd_phys1 : std_logic_vector(PHYS_REG_BITS-1 downto 0)  := "0100001"; -- p33
+    signal alloc_old_phys1: std_logic_vector(PHYS_REG_BITS-1 downto 0)  := "0001011"; -- p11
 
     signal rob_has_space1 : std_logic;
     signal rob_has_space2 : std_logic;
@@ -56,13 +56,13 @@ architecture sim of tb_talos_rob is
     signal alloc_ras0,alloc_ras1,commit_ras0,commit_ras1 : ras_update_t := RAS_UPDATE_ZERO;
     signal commit_val0    : std_logic;
     signal commit_val1    : std_logic;
-    signal commit_rd_phys0: std_logic_vector(5 downto 0);
-    signal commit_rd_arch0: std_logic_vector(4 downto 0);
-    signal commit_old_phys0: std_logic_vector(5 downto 0);
+    signal commit_rd_phys0: std_logic_vector(PHYS_REG_BITS-1 downto 0);
+    signal commit_rd_arch0: std_logic_vector(ARCH_REG_BITS-1 downto 0);
+    signal commit_old_phys0: std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal alloc_has_dest0 : std_logic := '1';
-    signal commit_rd_phys1: std_logic_vector(5 downto 0);
-    signal commit_rd_arch1: std_logic_vector(4 downto 0);
-    signal commit_old_phys1: std_logic_vector(5 downto 0);
+    signal commit_rd_phys1: std_logic_vector(PHYS_REG_BITS-1 downto 0);
+    signal commit_rd_arch1: std_logic_vector(ARCH_REG_BITS-1 downto 0);
+    signal commit_old_phys1: std_logic_vector(PHYS_REG_BITS-1 downto 0);
     signal alloc_has_dest1 : std_logic := '1';
 
 begin
@@ -169,7 +169,7 @@ begin
         -- 2. Out-of-order completion: Complete instruction 1 on CDB first!
         cdb_bus(0).valid    <= '1';
         cdb_bus(0).rob_idx  <= target_idx1;
-        cdb_bus(0).phys_tag <= "100001";
+        cdb_bus(0).phys_tag <= "0100001";
         cdb_bus(0).value    <= x"00000005";
         wait until rising_edge(clk);
         cdb_bus <= (others => CDB_ENTRY_ZERO);
@@ -183,7 +183,7 @@ begin
         -- 3. Now complete instruction 0 on CDB
         cdb_bus(0).valid    <= '1';
         cdb_bus(0).rob_idx  <= target_idx0;
-        cdb_bus(0).phys_tag <= "100000";
+        cdb_bus(0).phys_tag <= "0100000";
         cdb_bus(0).value    <= x"0000000A";
         wait until rising_edge(clk);
         cdb_bus <= (others => CDB_ENTRY_ZERO);
@@ -191,9 +191,9 @@ begin
         -- Both instructions are now ready and should retire in program order
         wait for 1 ns;
         assert commit_val0 = '1' report "Inst 0 should commit" severity failure;
-        assert commit_rd_phys0 = "100000" report "Inst 0 commit phys reg mismatch" severity failure;
+        assert commit_rd_phys0 = "0100000" report "Inst 0 commit phys reg mismatch" severity failure;
         assert commit_val1 = '1' report "Inst 1 should commit" severity failure;
-        assert commit_rd_phys1 = "100001" report "Inst 1 commit phys reg mismatch" severity failure;
+        assert commit_rd_phys1 = "0100001" report "Inst 1 commit phys reg mismatch" severity failure;
         assert commit_ras0=alloc_ras0 and commit_ras1=alloc_ras1 report "Dual retirement lost the distinct RAS actions" severity failure;
         alloc_ras0<=RAS_UPDATE_ZERO; alloc_ras1<=RAS_UPDATE_ZERO;
 
@@ -212,9 +212,9 @@ begin
         cdb_bus(1).valid<='1'; cdb_bus(1).rob_idx<=target_idx1; cdb_bus(1).phys_tag<=(others=>'0');
         wait until rising_edge(clk); cdb_bus<=(others=>CDB_ENTRY_ZERO); wait for 1 ns;
         assert commit_val0='1' and commit_val1='1' report "Destinationless entries did not retire" severity failure;
-        assert commit_rd_arch0="00000" and commit_rd_phys0="000000" and commit_old_phys0="000000"
+        assert commit_rd_arch0="000000" and commit_rd_phys0="0000000" and commit_old_phys0="0000000"
             report "Destinationless lane zero exposed stale register ownership" severity failure;
-        assert commit_rd_arch1="00000" and commit_rd_phys1="000000" and commit_old_phys1="000000"
+        assert commit_rd_arch1="000000" and commit_rd_phys1="0000000" and commit_old_phys1="0000000"
             report "Destinationless lane one exposed stale register ownership" severity failure;
         -- Resolve younger taken first, then older not-taken. Both retire
         -- together in program order and keep their independent outcomes.

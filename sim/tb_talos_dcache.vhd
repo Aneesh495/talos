@@ -61,7 +61,7 @@ begin
             load_req_val     => load_req_val,
             load_addr        => load_addr,
             load_rob_idx     => "00001",
-            load_rd_phys     => "100000",
+            load_rd_phys     => "0100000",
             load_op          => load_op,
             load_hit_val     => load_hit_val,
             load_hit_data    => load_hit_data,

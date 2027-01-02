@@ -70,10 +70,10 @@ begin
             pkt.valid       := '1';
             pkt.pc          := pc;
             pkt.instr       := instr;
-            pkt.rs1_arch    := rs1;
-            pkt.rs2_arch    := rs2;
-            pkt.rs3_arch    := instr(31 downto 27);
-            pkt.rd_arch     := rd;
+            pkt.rs1_arch    := std_logic_vector(resize(unsigned(rs1), ARCH_REG_BITS));
+            pkt.rs2_arch    := std_logic_vector(resize(unsigned(rs2), ARCH_REG_BITS));
+            pkt.rs3_arch    := std_logic_vector(resize(unsigned(instr(31 downto 27)), ARCH_REG_BITS));
+            pkt.rd_arch     := std_logic_vector(resize(unsigned(rd), ARCH_REG_BITS));
             pkt.pred_taken  := pred_taken;
             pkt.pred_target := pred_target;
             pkt.pred_ghr := pred_ghr;

@@ -22,7 +22,7 @@ begin
 
     process
         variable action : ras_update_t;
-        variable d,s : std_logic_vector(4 downto 0);
+        variable d,s : std_logic_vector(ARCH_REG_BITS-1 downto 0);
         variable expected_push, expected_pop : std_logic;
     begin
         report "[TEST] Starting tb_talos_pkg verification...";
@@ -43,7 +43,9 @@ begin
 
         -- 3. Verify Microarchitectural Dimensions
         assert XLEN = 32 report "XLEN mismatch" severity failure;
-        assert PHYS_REG_COUNT = 64 report "PHYS_REG_COUNT mismatch" severity failure;
+        assert ARCH_REG_COUNT = 64 and ARCH_INT_REG_COUNT = 32 and ARCH_REG_BITS=6
+            report "Architectural namespace mismatch" severity failure;
+        assert PHYS_REG_COUNT = 128 and PHYS_REG_BITS=7 report "PHYS_REG_COUNT mismatch" severity failure;
         assert ROB_DEPTH = 32 report "ROB_DEPTH mismatch" severity failure;
         assert RS_ALU_DEPTH = 8 report "RS_ALU_DEPTH mismatch" severity failure;
         assert LQ_DEPTH = 16 report "LQ_DEPTH mismatch" severity failure;
@@ -52,10 +54,10 @@ begin
         assert MSHR_DEPTH = 4 report "MSHR_DEPTH mismatch" severity failure;
 
         -- Enumerate every architectural register pairing for JAL/JALR.
-        for rd in 0 to 31 loop
-            for rs1 in 0 to 31 loop
-                d:=std_logic_vector(to_unsigned(rd,5));
-                s:=std_logic_vector(to_unsigned(rs1,5));
+        for rd in 0 to ARCH_REG_COUNT-1 loop
+            for rs1 in 0 to ARCH_REG_COUNT-1 loop
+                d:=std_logic_vector(to_unsigned(rd,ARCH_REG_BITS));
+                s:=std_logic_vector(to_unsigned(rs1,ARCH_REG_BITS));
                 expected_push:='0'; expected_pop:='0';
                 if rd=1 or rd=5 then expected_push:='1'; end if;
                 if (rs1=1 or rs1=5) and rd/=rs1 then expected_pop:='1'; end if;

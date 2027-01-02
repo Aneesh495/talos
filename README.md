@@ -89,7 +89,7 @@ The RTL targets RV32IMF and machine-mode CSRs. The current architectural capabil
 | **Pipeline Depth** | 8 Stages | Fetch (IF), Decode (ID), Rename (RN), Dispatch (DP), Issue (IS), Execute (EX), Memory (ME), Commit (CM). |
 | **Fetch Width** | 2 Instructions | Decoupled 64-bit fetch packet with 8-entry Fetch FIFO buffer. |
 | **Branch Predictor** | Gshare + BTB + RAS | 1024-entry PHT and 10-bit conditional GHR trained/restored at retirement; 2-way 256-entry physical BTB trained at retirement with accepted-hit replacement recency; 16-entry committed RAS. |
-| **Register Renaming** | Unified PRF (R10k) | Speculative RAT (sRAT) with intra-cycle RAW forwarding; 32 architectural registers mapped to 64 physical registers. |
+| **Register Renaming** | Unified PRF (R10k) | Speculative RAT (sRAT) with intra-cycle RAW forwarding; 64 hardware mapping slots (32 integer, 32 reserved FP) backed by 128 physical registers; only integer decoding enabled. |
 | **Redirect Recovery** | Committed state | Integrated core restores the committed RAT and free/ready masks, including the retiring instruction. Eight speculative snapshots remain a separately tested component. |
 | **Issue Window** | 24 RS Entries | Distributed: 8-entry ALU/Branch, 4-entry Multiplier/Divider, 8-entry Memory/AGU, 4-entry FPU. |
 | **Reorder Buffer** | 32 Entries | Circular FIFO supporting dual-way retirement, precise architectural state recovery, and trap handling. |
@@ -118,7 +118,7 @@ Fetch      Decode     Rename     Dispatch   Issue      Execute    Memory     Com
 
 - **IF (Instruction Fetch)**: The `talos_pc_gen` engine selects between commit redirects, branch recovery targets, speculative branch targets (BTB/Gshare), and sequential increments. Two 32-bit instructions are read from the 8 KB 2-way L1 I-Cache and enqueued into the 8-entry Fetch Buffer.
 - **ID (Instruction Decode)**: Parallel decoders unpack instruction bundles, parse immediate encodings, detect machine instructions, and identify potential pre-decode trap conditions.
-- **RN (Register Rename)**: Consults the Free List to allocate destination physical registers (`p0` through `p63`). The Speculative Register Alias Table (sRAT) resolves source operand tags. Intra-cycle forwarding allows instruction 1 to read instruction 0's destination register in the same clock cycle. The integrated core uses committed-state reconstruction on an architectural redirect; speculative checkpoint allocation is disabled in this mode.
+- **RN (Register Rename)**: Consults the Free List to allocate destination physical registers (`p0` through `p127`). The Speculative Register Alias Table (sRAT) resolves source operand tags. Intra-cycle forwarding allows instruction 1 to read instruction 0's destination register in the same clock cycle. The integrated core uses committed-state reconstruction on an architectural redirect; speculative checkpoint allocation is disabled in this mode.
 - **DP (Dispatch)**: Validates resource availability across the 32-entry ROB, target Reservation Stations, and the LSQ. On success, dual instructions are simultaneously allocated into ROB slots and routed to their respective reservation station queues.
 - **IS (Issue)**: Distributed Reservation Stations snoop the 6 Common Data Bus (CDB) channels. When all source tags become valid, an oldest-first arbiter selects ready operations and issues them to functional units.
 - **EX (Execute)**: Functional units perform execution in parallel:
@@ -144,7 +144,7 @@ talos/
 │   ├── dispatch/               # Dual-way dispatch unit and hazard arbitrator
 │   ├── rs/                     # Distributed reservation stations (ALU, MulDiv, Mem, FPU)
 │   ├── fu/                     # Dual ALU, Branch unit, Booth multiplier, Divider, FPU
-│   ├── prf/                    # 64-entry unified Physical Register File (10R/6W)
+│   ├── prf/                    # 128-entry unified Physical Register File (10R/6W)
 │   ├── memory/                 # LSQ, Store-Load crossbar, Disambiguation, MSHR, D-Cache
 │   ├── rob/                    # 32-entry circular Reorder Buffer with dual retirement
 │   ├── csr/                    # Machine-mode CSR bank and trap controller

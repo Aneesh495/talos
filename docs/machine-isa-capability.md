@@ -16,9 +16,9 @@ misa = (1 << 30) | (1 << 8) | (1 << 12) = 0x40001100
 ```
 
 C=2 is absent because instruction alignment is 32 bits; F=5 is absent
-because the architectural rename state contains 32 integer entries, not
-independent f0–f31 state, and the machine CSR bank has no fflags, frm or
-fcsr. U=20 is absent because the bounded core is machine-mode only.
+because the architectural rename state reserves independent upper mapping
+slots but FP operand selection remains disabled, and the machine CSR bank
+has no fflags, frm or fcsr. U=20 is absent because the bounded core is machine-mode only.
 The former RTL value 0x40001124 included C and F; the C++ reference also
 included U (0x40101124). Both now return the same fixed mask. The CSR bank
 retains the supported mask when software writes, sets or clears bits;
@@ -28,8 +28,8 @@ activation by a MISA write.
 ## Decode and retirement boundary
 
 OP-FP, LOAD-FP and STORE-FP cannot be safely sent to the existing FPU or
-memory path: the rename map would interpret floating-point register numbers
-as integer register numbers. Decode emits the normal illegal-instruction
+memory path: the decoder still selects the integer bank for operand fields.
+The upper mapping slots are reserved but not used by FP instructions. Decode emits the normal illegal-instruction
 token instead. The common normalization clears architectural source and
 destination fields and removes branch, memory and FP effects. The token
 retires through the precise machine exception path, without issue to the FP
@@ -38,10 +38,11 @@ become illegal before rename; the execution stage still checks CSR support
 and read-only restrictions defensively.
 
 The existing standalone FPU hardware and its native directed tests remain
-intact. Architectural F requires distinct FP architectural mappings, the
-floating-point CSR/exception state, correct operand classes and width and
-rounding encodings, and integrated retirement and memory tests before bit F
-can be advertised. None of that is claimed by this correction.
+intact. Architectural F still requires enabling the reserved FP mappings via correct
+operand classes, floating-point CSR/exception state, width and rounding
+encodings, and integrated FP retirement and memory tests before bit F can
+be advertised. This migration reserves the mapping namespace and exercises
+high physical tags on the unchanged integer ISA only.
 
 ## Reference emulator
 

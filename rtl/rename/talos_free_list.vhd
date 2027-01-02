@@ -13,9 +13,9 @@ use work.talos_pkg.all;
 
 entity talos_free_list is
     generic (
-        TOTAL_PREGS : integer := 64;
-        TAG_BITS    : integer := 6;
-        INITIAL_ARCH_REGS : integer := 32
+        TOTAL_PREGS : integer := PHYS_REG_COUNT;
+        TAG_BITS    : integer := PHYS_REG_BITS;
+        INITIAL_ARCH_REGS : integer := ARCH_REG_COUNT
     );
     port (
         clk               : in  std_logic;
