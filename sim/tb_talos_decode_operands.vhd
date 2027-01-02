@@ -59,8 +59,12 @@ begin
         check_illegal(x"040002B3","Reserved OP funct7");
         check_illegal(x"407362B3","Reserved alternate OR");
         check_illegal(x"040092E7","Reserved JALR funct3");
+        check_illegal(x"0100B283","Reserved load width");
+        check_illegal(x"0050B823","Reserved store width");
+        check_illegal(x"00002463","Reserved branch funct3");
+        check_illegal(x"00000000","Unallocated zero word");
         assert failures=0 report integer'image(failures) & " incorrect decoded integer controls" severity failure;
-        report "[PASS] tb_talos_decode_operands 15 source-role and six reserved-encoding cases";
+        report "[PASS] tb_talos_decode_operands 15 source-role and ten reserved-encoding cases";
         stop;
     end process;
 end architecture;

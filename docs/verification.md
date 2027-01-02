@@ -46,12 +46,12 @@ The test suite in `sim/` contains 34 dedicated self-checking VHDL testbenches co
 | `tb_talos_irq.vhd` | Machine interrupt qualification | Cause encoding and interrupt eligibility. |
 | `tb_talos_irq_boot.vhd` | Physical core/BRAM | Timer interrupt at committed store boundary. |
 | `tb_talos_irq_branch.vhd` | Physical core/BRAM | External interrupt after taken-branch recovery. |
-| `tb_talos_decode_operands.vhd` | Integer decoder | Fifteen literal source-role and six reserved integer encoding controls. |
+| `tb_talos_decode_operands.vhd` | Integer decoder | Fifteen literal source-role and ten reserved integer encoding controls. |
 | `tb_talos_branch_squash.vhd` | Physical core/ROM/BRAM | Actual younger jump resolves before a divide-dependent older branch; the older target trains at retirement and the squashed jump never trains. |
 | `tb_talos_committed_ras.vhd` | Physical core/ROM/BRAM | Nested calls, committed return-stack links and resumed return targets. |
 | `tb_talos_front_ras.vhd` | Physical fetch front end | Accepted prediction, refill and redirect stalls, retirement-qualified target and replacement metadata. |
 | `tb_talos_load_alignment.vhd` | Physical core/BRAM | Precise data alignment traps and aligned load controls. |
-| `tb_talos_integer_illegal.vhd` | Physical core/ROM/BRAM | Reserved shift, ALU and indirect-jump encodings trap with exact cause and PC; links and destination registers remain unchanged. |
+| `tb_talos_integer_illegal.vhd` | Physical core/ROM/BRAM | Eight reserved load/store/branch, ALU, indirect-jump and zero-word encodings trap with exact cause/PC, unchanged destination and no data-side issue. |
 | `tb_talos_instruction_alignment.vhd` | Physical core/BRAM | Precise taken instruction-address alignment traps and aligned controls. |
 | `tb_talos_instruction_access_fault.vhd` | Physical core/AXI fabric | Instruction fetch DECERR and resumed execution. |
 | `tb_talos_branch_history.vhd` | Physical core/BRAM | Conditional branch history, checkpoints and two-lane fetch. |

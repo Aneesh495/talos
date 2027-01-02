@@ -19,27 +19,35 @@ architecture sim of tb_talos_integer_illegal is
     signal illegal_faults, retired_traps : natural := 0;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
-    -- Illegal immediate/register funct7 and JALR funct3 encodings
-    -- each trap at their own PC; MRET resumes the subsequent valid instruction.
+    -- Reserved load/store/branch, zero word, and illegal integer ALU/JALR:
+    -- each traps before any unintended data access or architectural write.
     constant program : words_t(0 to 37) := (
        0=>x"08008693",
        1=>x"30569073",
        2=>x"02A00293",
-       3=>x"02101293",
+       3=>x"0100B283",
        4=>x"00128413",
-       5=>x"040002B3",
+       5=>x"0050B823",
        6=>x"00228413",
-       7=>x"02105293",
+       7=>x"00002463",
        8=>x"00328413",
-       9=>x"040092E7",
+       9=>x"00000000",
        10=>x"00428413",
-       11=>x"00129493",
-       12=>x"0014D513",
-       13=>x"405485B3",
-       14=>x"04008313",
-       15=>x"000303E7",
-       16=>x"00528613",
-       17=>x"0000006F",
+       11=>x"02101293",
+       12=>x"00528413",
+       13=>x"040002B3",
+       14=>x"00628413",
+       15=>x"02105293",
+       16=>x"00728413",
+       17=>x"060092E7",
+       18=>x"00828413",
+       19=>x"00129493",
+       20=>x"0014D513",
+       21=>x"405485B3",
+       22=>x"06008313",
+       23=>x"000303E7",
+       24=>x"00928613",
+       25=>x"0000006F",
        32=>x"342028F3",
        33=>x"34102973",
        34=>x"343029F3",
@@ -47,7 +55,7 @@ architecture sim of tb_talos_integer_illegal is
        36=>x"341A1073",
        37=>x"30200073",
        others=>x"00000013");
-    constant expected_regs : regnums_t := (1,13,5,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,9,10,11,6,7,12);
+    constant expected_regs : regnums_t := (1,13,5,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,17,18,19,20,8,9,10,11,6,7,12);
     constant expected : words_t := (
        x"80000000",
        x"80000080",
@@ -72,12 +80,32 @@ architecture sim of tb_talos_integer_illegal is
        x"00000000",
        x"80000028",
        x"0000002E",
+       x"00000002",
+       x"8000002C",
+       x"00000000",
+       x"80000030",
+       x"0000002F",
+       x"00000002",
+       x"80000034",
+       x"00000000",
+       x"80000038",
+       x"00000030",
+       x"00000002",
+       x"8000003C",
+       x"00000000",
+       x"80000040",
+       x"00000031",
+       x"00000002",
+       x"80000044",
+       x"00000000",
+       x"80000048",
+       x"00000032",
        x"00000054",
        x"0000002A",
        x"0000002A",
-       x"80000040",
-       x"80000040",
-       x"0000002F");
+       x"80000060",
+       x"80000060",
+       x"00000033");
 begin
     clk <= not clk after 5 ns;
     fabric_m <= core_m when core_rst='1' else host_m;
@@ -110,12 +138,12 @@ begin
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
         for i in 0 to 3200 loop exit when done; tick; end loop;
         assert done report "Physical core did not retire illegal-encoding handlers and resumed control flow" severity failure;
-        assert retired_traps=4 report "Expected exactly four architectural illegal-instruction traps" severity failure;
-        assert illegal_faults>=4 report "Missing illegal-encoding exception receipts" severity failure;
+        assert retired_traps=8 report "Expected exactly eight architectural illegal-instruction traps" severity failure;
+        assert illegal_faults>=8 report "Missing illegal-encoding exception receipts" severity failure;
         report "Physical illegal receipts=" & integer'image(illegal_faults) &
             " retired traps=" & integer'image(retired_traps);
         for i in 0 to 10 loop tick; end loop;
-        report "[PASS] tb_talos_integer_illegal four precise reserved integer encodings, preserved destination and legal controls";
+        report "[PASS] tb_talos_integer_illegal eight precise reserved integer encodings, preserved destination and legal controls";
         stop;
     end process;
     process
@@ -123,6 +151,7 @@ begin
         alias target is << signal .tb_talos_integer_illegal.cpu.br_mispred_pc : std_logic_vector(31 downto 0) >>;
         alias trap_redirect is << signal .tb_talos_integer_illegal.cpu.trap_redir_val : std_logic >>;
         alias trap_target is << signal .tb_talos_integer_illegal.cpu.trap_redir_pc : std_logic_vector(31 downto 0) >>;
+        alias memory_issue is << signal .tb_talos_integer_illegal.cpu.rs_mem_iss_val : std_logic >>;
         alias resolved is << signal .tb_talos_integer_illegal.cpu.br_resolved : std_logic >>;
         alias branch_packet is << signal .tb_talos_integer_illegal.cpu.rs_alu_iss_pkt0 : rename_pkt_t >>;
     begin
@@ -130,9 +159,10 @@ begin
         if core_rst='1' then
             assert not (recovered='1' and target(1 downto 0)/="00")
                 report "Misaligned instruction target escaped into branch recovery" severity failure;
-            assert core_m.awvalid='0' report "Integer legality fixture emitted a write" severity failure;
-            assert not (resolved='1' and branch_packet.pc=x"80000024")
-                report "Reserved JALR reached branch resolution" severity failure;
+            assert core_m.awvalid='0' and memory_issue='0'
+                report "Reserved memory encoding entered the data path" severity failure;
+            assert not (resolved='1' and (branch_packet.pc=x"80000044" or branch_packet.pc=x"8000001C"))
+                report "Reserved branch/JALR reached branch resolution" severity failure;
             if trap_redirect='1' and trap_target=x"80000080" then
                 retired_traps<=retired_traps+1;
             end if;
