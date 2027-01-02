@@ -250,4 +250,6 @@ a claim of complete F support.
 
 ## Unsigned word conversion
 
+See [binary32 word conversion: rounding and retirement](binary32-word-conversion.md) for the mathematical derivation, range proofs, and native verification path.
+
 `FCVT.WU.S` rounds the finite input before checking the unsigned range 0 through 2^32−1. Negative inputs that round to zero are valid (NX if inexact); negative rounded integers outside the range return zero with NV, while positive overflow and NaNs return all ones with NV. Invalid suppresses NX. `FCVT.S.WU` uses the raw unsigned magnitude, including bit 31; rounding can carry the result to exactly 2^32. Both directions use the same five static rounding modes as signed conversion and the resolved committed `frm` for dynamic mode. The 33-bit magnitude, guard, sticky, and retained parity ensure exact boundary checks without host integer overflow. The native 200-vector set covers all rounding modes, signed zeros, edge subnormals, half ties, infinities, NaNs and unsigned high-bit inputs. The physical boot uses both static and dynamic conversions, exact high-bit words, a rounded negative half and independently observed exception flags. Reserved conversion selectors remain illegal.
