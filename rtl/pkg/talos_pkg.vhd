@@ -192,6 +192,7 @@ package talos_pkg is
         mem_op      : mem_op_t;
         fpu_op      : fpu_op_t;
         fp_rm       : std_logic_vector(2 downto 0); -- resolved static rounding mode
+        fp_mem      : std_logic; -- FP register transfer through integer memory pipeline
         rs1_arch    : std_logic_vector(ARCH_REG_BITS-1 downto 0);
         rs2_arch    : std_logic_vector(ARCH_REG_BITS-1 downto 0);
         rs3_arch    : std_logic_vector(ARCH_REG_BITS-1 downto 0);
@@ -226,6 +227,7 @@ package talos_pkg is
         mem_op      => MEM_NONE,
         fpu_op      => FPU_NONE,
         fp_rm       => "000",
+        fp_mem      => '0',
         rs1_arch    => (others => '0'),
         rs2_arch    => (others => '0'),
         rs3_arch    => (others => '0'),
@@ -276,6 +278,7 @@ package talos_pkg is
         mem_op       : mem_op_t;
         fpu_op       : fpu_op_t;
         fp_rm        : std_logic_vector(2 downto 0);
+        fp_mem       : std_logic;
         rs1_phys     : std_logic_vector(PHYS_REG_BITS-1 downto 0);
         rs1_ready    : std_logic;
         rs2_phys     : std_logic_vector(PHYS_REG_BITS-1 downto 0);
@@ -317,6 +320,7 @@ package talos_pkg is
         mem_op       => MEM_NONE,
         fpu_op       => FPU_NONE,
         fp_rm        => "000",
+        fp_mem       => '0',
         rs1_phys     => (others => '0'),
         rs1_ready    => '0',
         rs2_phys     => (others => '0'),

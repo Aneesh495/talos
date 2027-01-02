@@ -74,11 +74,11 @@ begin
         elsif raw_dec0.valid = '0' then
             pop_count_i <= 0;
         elsif raw_dec0.is_branch = '1' or raw_dec0.is_jump = '1' or raw_dec0.is_csr = '1' or raw_dec0.is_fence = '1' or raw_dec0.instr_fault = '1' or
-              raw_dec0.fu_type = FU_FPU or raw_dec0.illegal_op = '1' then
+              raw_dec0.fu_type = FU_FPU or raw_dec0.fp_mem = '1' or raw_dec0.illegal_op = '1' then
             -- Branch, Jump, CSR or FENCE serializes dispatch: only consume Way 0
             pop_count_i <= 1;
         elsif raw_dec1.valid = '1' and (raw_dec1.is_csr = '1' or raw_dec1.is_fence = '1' or raw_dec1.instr_fault = '1' or
-              raw_dec1.fu_type = FU_FPU or raw_dec1.illegal_op = '1') then
+              raw_dec1.fu_type = FU_FPU or raw_dec1.fp_mem = '1' or raw_dec1.illegal_op = '1') then
             -- A CSR or FENCE must enter rename/dispatch alone even when fetched in Way 1.
             pop_count_i <= 1;
         elsif raw_dec1.valid = '1' and raw_dec0.fu_type = raw_dec1.fu_type and
