@@ -286,8 +286,8 @@ begin
         br_act_taken = '1' and br_act_target(1 downto 0) /= "00" else '0';
     alu0_exception <= rs_alu_iss_pkt0.illegal_op or csr_access_illegal or
         system_ecall or system_ebreak or branch_misaligned or rs_alu_iss_pkt0.instr_fault;
-    -- An exceptional jump is a ROB receipt, not a link-register write.
-    alu0_cdb_tag <= (others=>'0') when branch_misaligned = '1' or rs_alu_iss_pkt0.instr_fault = '1' else rs_alu_iss_pkt0.rd_phys;
+    -- An exception is a ROB receipt, not a destination-register write.
+    alu0_cdb_tag <= (others=>'0') when alu0_exception = '1' else rs_alu_iss_pkt0.rd_phys;
     alu0_cause <= CAUSE_INSTR_ACCESS_FAULT when rs_alu_iss_pkt0.instr_fault = '1' else
                   CAUSE_ILLEGAL_INSTR when rs_alu_iss_pkt0.illegal_op = '1' or csr_access_illegal = '1' else
                   CAUSE_ECALL_M_MODE when system_ecall = '1' else
@@ -341,9 +341,9 @@ begin
                     rs_md_iss_pkt.md_op = MD_DIVU or rs_md_iss_pkt.md_op = MD_REM or
                     rs_md_iss_pkt.md_op = MD_REMU else '0';
 
-    br_resolved       <= rs_alu_iss_val0 and (rs_alu_iss_pkt0.is_branch or rs_alu_iss_pkt0.is_jump) and not branch_misaligned;
+    br_resolved       <= rs_alu_iss_val0 and (rs_alu_iss_pkt0.is_branch or rs_alu_iss_pkt0.is_jump) and not branch_misaligned and not rs_alu_iss_pkt0.illegal_op;
     br_rob_idx        <= rs_alu_iss_pkt0.rob_idx;
-    br_mispred_strobe <= br_mispred_det and not branch_misaligned;
+    br_mispred_strobe <= br_mispred_det and not branch_misaligned and not rs_alu_iss_pkt0.illegal_op;
     br_target_pc      <= br_recov_pc;
 
     -- 1. Front-End Subsystem
