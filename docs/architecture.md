@@ -169,3 +169,18 @@ alias accesses to an independent disabled bank. The execution unit's flags
 are already routed through the real core CDB. These are status transport
 and retirement prerequisites, not architectural F instruction execution
 or a claim of complete floating-point CSR/rounding compliance.
+
+
+### Per-request resolved rounding mode
+
+The decode/rename packet ABI carries a resolved three-bit static rounding
+mode independently for each lane. It survives register renaming, reservation
+station buffering, out-of-order wakeup and issue, and is wired to the native
+FPU rather than forcing nearest-even. A fixture issues two conversions of
+1.5 with different modes while the older request waits for a physical tag:
+younger round-toward-zero produces 1, older round-up produces 2, both with
+inexact status and their original ROB/physical destination identities.
+Flushing a blocked request discards its mode. This fixture injects resolved
+packets, not architectural F encodings. The architectural decoder still
+rejects F; dynamic frm resolution and FS gating need a proper serialized
+front-end/issue contract before any optional architectural subset is enabled.

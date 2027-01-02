@@ -669,7 +669,7 @@ begin
             src1        => prf_rdata8,
             src2        => prf_rdata9,
             src3        => (others => '0'),
-            rm          => "000",
+            rm          => rs_fpu_iss_pkt.fp_rm,
             rob_idx_in  => rs_fpu_iss_pkt.rob_idx,
             rd_phys_in  => rs_fpu_iss_pkt.rd_phys,
             resp_val    => fpu_resp_val,

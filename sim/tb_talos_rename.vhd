@@ -574,6 +574,8 @@ begin
         decode_bundle(0).valid <= '1';
         decode_bundle(0).has_dest <= '1';
         decode_bundle(0).rd_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
+        decode_bundle(0).fp_rm <= "010";
+        decode_bundle(1).fp_rm <= "011";
         decode_bundle(1).valid <= '1';
         decode_bundle(1).has_dest <= '1';
         decode_bundle(1).rd_arch <= std_logic_vector(to_unsigned(1,ARCH_REG_BITS));
@@ -583,6 +585,8 @@ begin
         verify(unsigned(rename_bundle(0).rd_phys)=64 and unsigned(rename_bundle(0).old_rd_phys)=32 and
             unsigned(rename_bundle(1).rd_phys)=65 and unsigned(rename_bundle(1).rs1_phys)=64,
             "Reserved f0 index renames independently from x0 and forwards to the next lane");
+        verify(rename_bundle(0).fp_rm="010" and rename_bundle(1).fp_rm="011",
+            "Independent resolved rounding modes survive actual dual rename");
         decode_bundle <= (others => DECODE_PKT_ZERO);
         retire_valid <= '1';
         retire_arch <= std_logic_vector(to_unsigned(32,ARCH_REG_BITS));
