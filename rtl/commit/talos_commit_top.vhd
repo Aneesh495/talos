@@ -105,6 +105,8 @@ entity talos_commit_top is
         csr_wdata           : in  std_logic_vector(XLEN-1 downto 0);
         csr_op              : in  std_logic_vector(1 downto 0);
         csr_rdata           : out std_logic_vector(XLEN-1 downto 0);
+        fp_active           : out std_logic := '0';
+        fp_frm              : out std_logic_vector(2 downto 0) := (others=>'0');
         mret_val            : in  std_logic;
 
         -- Interrupt Lines
@@ -272,6 +274,8 @@ begin
             csr_wdata    => csr_wdata,
             csr_op       => csr_op,
             csr_rdata    => csr_rdata,
+            fp_active    => fp_active,
+            fp_frm       => fp_frm,
             trap_in_val  => trap_fire_val,
             trap_in_pc   => trap_fire_pc,
             trap_in_cau  => trap_fire_cau,
