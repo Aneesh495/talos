@@ -40,7 +40,7 @@ jobs:
             python3 tools/harness/test_emu_capabilities.py
             python3 tools/harness/runner.py --suite=all
           )
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: verified-talos-source-kit
           path: |
