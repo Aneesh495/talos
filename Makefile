@@ -52,6 +52,7 @@ $(BIN_DIR)/talos_emu: tools/emulator/talos_emu.cpp tools/emulator/talos_disasm.c
 	@echo "[Talos] Emulator binary built at $@"
 
 test: emu
+	@$(PYTHON) tools/harness/test_emu_capabilities.py
 	@echo "[Talos] Executing testbench regression suite..."
 	@$(PYTHON) tools/harness/runner.py --suite=unit
 	@$(PYTHON) tools/harness/runner.py --suite=integration
