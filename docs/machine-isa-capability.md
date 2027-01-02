@@ -175,3 +175,43 @@ The implementation is fixed-width VHDL with a 24-by-24 integer multiplier,
 bounded leading-bit scan, shift and sticky reduction. This proves neither
 timing closure nor the complete architectural F extension; the architectural
 capability remains RV32IM, and the floating-point unit is standalone.
+
+## Standalone binary32 addition and subtraction
+
+For finite operands, compare the effective unbiased exponents and integer
+significands before alignment; normals have a hidden leading bit, subnormals
+do not. Subtraction toggles the sign of the second operand. Three low
+alignment bits retain guard, round and sticky information. A right shift
+with jamming ORs *all* discarded bits into the least significant retained
+bit. Add magnitudes for equal effective signs and subtract the smaller
+magnitude from the larger otherwise.
+
+The 28-bit magnitude can hold the carry from two 24-bit significands
+shifted left by three bits. A carry shifts right once with jamming and
+advances the exponent. Cancellation shifts left until the leading bit is
+restored or the exponent reaches -126. A close cancellation can lose many
+leading bits only when the initial exponents differ by at most one; in
+that case alignment discards none of the original significand bits. At
+larger exponent differences, the smaller magnitude is less than half the
+larger's scale, so cancellation requires at most one left shift. The
+guard/round/sticky information is sufficient to decide the final rounded
+neighbor in all five resolved modes without a 278-bit datapath.
+
+Round only after normalizing, including exact subnormals. Return negative
+zero for an exact cancellation under RDN and positive zero otherwise;
+same-sign zeros preserve their sign. Opposite effective infinities are
+invalid; quiet NaNs canonicalize without NV and signaling NaNs set NV.
+Directed overflow selects infinity or largest finite. The encoding uses
+the post-round exponent and significand, not the original operand exponent.
+
+The native test table contains 40 operand pairs in both add and subtract
+forms under all five resolved modes (400 controls). Independent expectations
+come from exact signed integer sums in units of 2^-149, then selection
+between neighboring binary32 words by exact integer comparison. Cases
+exercise deep cancellation, normal/subnormal boundaries, all signed-zero
+combinations reachable through the two operations, discarded operands and
+ties, infinities/NaNs, directed overflow, plus seeded mixed exponents.
+The testbench has a larger simulated time bound for the expanded literal
+suite; it still must reach its pass marker. This remains a standalone
+functional unit; no architectural F claim, timing closure or silicon
+frequency claim follows from these tests.
