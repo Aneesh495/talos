@@ -1,6 +1,6 @@
 # Talos FPGA and ASIC Synthesis Guide
 
-Talos is authored in strict, synthesizable VHDL-2008. All RTL constructs adhere to synchronous design practices with explicit reset semantics, registered BRAM interfaces, and balanced combinational paths targeted for high-frequency implementation on both FPGA and ASIC technology nodes.
+Talos is authored in strict, synthesizable VHDL-2008. The RTL uses explicit reset semantics and registered BRAM interfaces. Synthesis compatibility and combinational path balance must be established by actual tool runs rather than inferred from simulation.
 
 ---
 
@@ -8,14 +8,14 @@ Talos is authored in strict, synthesizable VHDL-2008. All RTL constructs adhere 
 
 The repository contains VHDL-2008 RTL and a topologically ordered source manifest at `tools/harness/rtl.f`. NVC simulation is verified by CI. No current Vivado, Quartus, or GHDL/Yosys device synthesis, place-and-route, timing-closure, or utilization report is archived here; frequencies and resource figures should not be inferred from the architectural dimensions.
 
-A real FPGA experiment should record exact source SHA, tool version, device part, clock constraints, synthesis and implementation settings, timing slack, utilization, and any unsupported constructs. The current physical register file has ten combinational read ports and six CDB input channels; mapping this structure naively to block RAM may be expensive.
+A real FPGA experiment should record exact source SHA, tool version, device part, clock constraints, synthesis and implementation settings, timing slack, utilization, and any unsupported constructs. The current physical register file has eleven combinational read ports and six CDB input channels; mapping this structure naively to block RAM may be expensive. The opt-in FP datapath also includes a 556-bit exact fused accumulator and fixed-bound combinational divide and square-root paths. They have functional evidence, not measured timing or area, and are explicit targets for staged or iterative implementation after a synthesis baseline.
 
 ---
 
 ## 2. Candidate Critical Path Analysis and Optimization Strategies
 
 ### 1. Speculative RAT Intra-Cycle Forwarding
-- **Path**: Dual instruction decode outputs -> sRAT map lookup -> Intra-cycle RAW dependency detection (`rd0 == rs1_1` or `rd0 == rs2_1`) -> Physical register tag selection.
+- **Path**: Dual instruction decode outputs -> sRAT map lookup -> Intra-cycle RAW dependency detection (`rd0 == rs1_1`, `rd0 == rs2_1`, or `rd0 == rs3_1`) -> Physical register tag selection.
 - **Microarchitectural Countermeasure**: The rename stage is partitioned into two sub-phases: tag lookup occurs combinationally off the decoded instruction indices, while dependency cross-checking computes in parallel with free-list pop operations before final tag latching.
 
 ### 2. Store-to-Load Byte Forwarding Crossbar

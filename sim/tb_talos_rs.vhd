@@ -70,7 +70,7 @@ begin
         rs_ready=>fp_ready,cdb_bus=>fp_cdb,issue_val=>fp_issue,issue_pkt=>fp_issued);
     floating_unit : entity work.talos_fpu_top port map (
         clk=>clk,rst_n=>rst_n,flush=>flush,req_val=>fp_issue,fpu_op=>fp_issued.fpu_op,
-        src1=>x"3fc00000",src2=>(others=>'0'),src3=>(others=>'0'),rm=>fp_issued.fp_rm,
+        src1=>x"3fc00000",src2=>x"40000000",src3=>x"40800000",rm=>fp_issued.fp_rm,
         rob_idx_in=>fp_issued.rob_idx,rd_phys_in=>fp_issued.rd_phys,
         resp_val=>fp_result,resp_data=>fp_data,resp_flags=>fp_flags,
         rob_idx_out=>fp_rob,rd_phys_out=>fp_tag);
@@ -158,6 +158,38 @@ begin
         wait until rising_edge(clk); fp_cdb<=(others=>CDB_ENTRY_ZERO); wait for 1 ns; flush<='0';
         wait until rising_edge(clk); wait for 1 ns;
         assert fp_result='0' and fp_issue='0' report "Flushed FPU mode resurfaced" severity failure;
+        -- Third source must participate in the same exact CDB tag contract
+        -- as sources one and two, independently of destination and rm.
+        fp_pkt <= RENAME_PKT_ZERO;
+        fp_pkt.valid <= '1'; fp_pkt.fpu_op <= FPU_FMADD; fp_pkt.fp_rm <= RM_RNE;
+        fp_pkt.rs1_phys <= std_logic_vector(to_unsigned(65,PHYS_REG_BITS));
+        fp_pkt.rs2_phys <= std_logic_vector(to_unsigned(66,PHYS_REG_BITS));
+        fp_pkt.rs3_phys <= std_logic_vector(to_unsigned(117,PHYS_REG_BITS));
+        fp_pkt.rs1_ready <= '1'; fp_pkt.rs2_ready <= '1'; fp_pkt.rs3_ready <= '0';
+        fp_pkt.rob_idx <= std_logic_vector(to_unsigned(12,ROB_INDEX_BITS));
+        fp_pkt.rd_phys <= std_logic_vector(to_unsigned(118,PHYS_REG_BITS));
+        fp_push <= '1'; wait until rising_edge(clk); fp_push <= '0'; wait for 1 ns;
+        assert fp_issue='0' report "Fused issue ignored blocked third source" severity failure;
+        fp_cdb(0).valid <= '1'; fp_cdb(0).phys_tag <= std_logic_vector(to_unsigned(116,PHYS_REG_BITS));
+        wait until rising_edge(clk); fp_cdb <= (others=>CDB_ENTRY_ZERO); wait for 1 ns;
+        assert fp_issue='0' report "Unrelated CDB tag woke third source" severity failure;
+        fp_cdb(5).valid <= '1'; fp_cdb(5).phys_tag <= std_logic_vector(to_unsigned(117,PHYS_REG_BITS));
+        wait until rising_edge(clk); fp_cdb <= (others=>CDB_ENTRY_ZERO); wait for 1 ns;
+        assert fp_issue='1' and unsigned(fp_issued.rs3_phys)=117 and fp_issued.fp_rm=RM_RNE
+            report "Third source did not wake with correct original identity" severity failure;
+        wait until rising_edge(clk); wait for 1 ns;
+        assert fp_result='1' and fp_data=x"40E00000" and fp_flags="00000" and
+               unsigned(fp_tag)=118 and unsigned(fp_rob)=12
+            report "Fused result lost source, tag or flags after wakeup" severity failure;
+        wait until rising_edge(clk); wait for 1 ns;
+        assert fp_issue='0' and fp_result='0' report "Fused result issued twice" severity failure;
+        fp_push <= '1'; wait until rising_edge(clk); fp_push <= '0'; wait for 1 ns;
+        assert fp_issue='0' severity failure;
+        flush <= '1'; fp_cdb(5).valid <= '1';
+        fp_cdb(5).phys_tag <= std_logic_vector(to_unsigned(117,PHYS_REG_BITS));
+        wait until rising_edge(clk); fp_cdb <= (others=>CDB_ENTRY_ZERO); wait for 1 ns;
+        flush <= '0'; wait until rising_edge(clk); wait for 1 ns;
+        assert fp_issue='0' and fp_result='0' report "Flushed third-source request resurfaced" severity failure;
         report "[PASS] tb_talos_rs verification successful.";
         std.env.stop;
     end process;
