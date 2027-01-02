@@ -19,6 +19,7 @@ architecture sim of tb_talos_irq_branch is
     signal redirects : natural := 0;
     signal resumed_history_seen : boolean := false;
     signal trained_before, trained_after : boolean := false;
+    signal target_before,target_after : boolean := false;
     type words_t is array(natural range <>) of std_logic_vector(31 downto 0);
     type regnums_t is array(natural range <>) of natural;
     -- Literal physical BRAM image. Enable machine external IRQ then
@@ -75,7 +76,7 @@ begin
             report "IRQ preboot write not acknowledged" severity failure;
         host_m.bready<='1'; tick; host_m<=AXI4_M2S_INIT; tick; core_rst<='1';
         for i in 0 to 2500 loop exit when done; tick; end loop;
-        assert done and requested and deferred and branch_seen and resumed_history_seen and trained_before and trained_after
+        assert done and requested and deferred and branch_seen and resumed_history_seen and trained_before and trained_after and target_before and target_after
             report "Physical branch interrupt did not reach all checkpoints" severity failure;
         assert redirects=2 report "Expected one external trap and one MRET redirect" severity failure;
         for i in 0 to 8 loop tick; end loop;
@@ -168,6 +169,28 @@ begin
         if rising_edge(clk) and core_rst='1' then
             observe(first_valid,first_pc,first_ghr,first_taken);
             observe(second_valid,second_pc,second_ghr,second_taken);
+        end if;
+    end process;
+
+    process(clk)
+        alias first is << signal .tb_talos_irq_branch.cpu.u_front.retire_btb0 : btb_update_t >>;
+        alias second is << signal .tb_talos_irq_branch.cpu.u_front.retire_btb1 : btb_update_t >>;
+        procedure observe(packet : btb_update_t) is
+        begin
+            if packet.valid='1' then
+                if packet.pc=x"8000001C" then
+                    assert packet.target=x"80000028" report "Taken branch target packet mismatch" severity failure;
+                    target_before<=true;
+                elsif packet.pc=x"80000028" then
+                    assert redirects=2 and packet.target=x"80000030"
+                        report "Not-taken branch target was replaced by fall-through PC" severity failure;
+                    target_after<=true;
+                end if;
+            end if;
+        end procedure;
+    begin
+        if rising_edge(clk) and core_rst='1' then
+            observe(first);observe(second);
         end if;
     end process;
 

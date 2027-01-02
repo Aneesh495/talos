@@ -26,6 +26,7 @@ entity talos_commit_top is
         alloc_has_dest0     : in  std_logic;
         alloc_is_store0     : in  std_logic;
         alloc_is_branch0    : in  std_logic;
+        alloc_is_jump0      : in  std_logic := '0';
         alloc_ckpt_id0      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
         alloc_ras0          : in ras_update_t := RAS_UPDATE_ZERO;
         alloc_ghr0          : in std_logic_vector(9 downto 0) := (others=>'0');
@@ -38,6 +39,7 @@ entity talos_commit_top is
         alloc_has_dest1     : in  std_logic;
         alloc_is_store1     : in  std_logic;
         alloc_is_branch1    : in  std_logic;
+        alloc_is_jump1      : in  std_logic := '0';
         alloc_ckpt_id1      : in  std_logic_vector(CKPT_ID_BITS-1 downto 0);
         alloc_ras1          : in ras_update_t := RAS_UPDATE_ZERO;
         alloc_ghr1          : in std_logic_vector(9 downto 0) := (others=>'0');
@@ -61,6 +63,7 @@ entity talos_commit_top is
         branch_mispred      : in  std_logic;
         branch_actual_taken : in std_logic := '0';
         branch_target_pc    : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
+        branch_predict_target : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
 
         -- In-Order Retirement Interface to Free List & cRAT
         commit_val0         : out std_logic;
@@ -71,6 +74,7 @@ entity talos_commit_top is
         commit_is_branch0   : out std_logic;
         commit_ckpt_id0     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras0         : out ras_update_t := RAS_UPDATE_ZERO;
+        commit_btb0         : out btb_update_t := BTB_UPDATE_ZERO;
         commit_taken0       : out std_logic := '0';
         commit_pc0          : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
         commit_ghr0         : out std_logic_vector(9 downto 0) := (others=>'0');
@@ -83,6 +87,7 @@ entity talos_commit_top is
         commit_is_branch1   : out std_logic;
         commit_ckpt_id1     : out std_logic_vector(CKPT_ID_BITS-1 downto 0);
         commit_ras1         : out ras_update_t := RAS_UPDATE_ZERO;
+        commit_btb1         : out btb_update_t := BTB_UPDATE_ZERO;
         commit_taken1       : out std_logic := '0';
         commit_pc1          : out std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
         commit_ghr1         : out std_logic_vector(9 downto 0) := (others=>'0');
@@ -149,6 +154,7 @@ begin
             alloc_has_dest0     => alloc_has_dest0,
             alloc_is_store0     => alloc_is_store0,
             alloc_is_branch0    => alloc_is_branch0,
+            alloc_is_jump0      => alloc_is_jump0,
             alloc_ckpt_id0      => alloc_ckpt_id0,
             alloc_ras0          => alloc_ras0,
             alloc_ghr0          => alloc_ghr0,
@@ -160,6 +166,7 @@ begin
             alloc_has_dest1     => alloc_has_dest1,
             alloc_is_store1     => alloc_is_store1,
             alloc_is_branch1    => alloc_is_branch1,
+            alloc_is_jump1      => alloc_is_jump1,
             alloc_ckpt_id1      => alloc_ckpt_id1,
             alloc_ras1          => alloc_ras1,
             alloc_ghr1          => alloc_ghr1,
@@ -178,6 +185,7 @@ begin
             branch_mispred      => branch_mispred,
             branch_actual_taken => branch_actual_taken,
             branch_target_pc    => branch_target_pc,
+            branch_predict_target => branch_predict_target,
             commit_val0         => commit_val0,
             commit_rd_arch0     => commit_rd_arch0,
             commit_rd_phys0     => commit_rd_phys0,
@@ -186,6 +194,7 @@ begin
             commit_is_branch0   => commit_is_branch0,
             commit_ckpt_id0     => commit_ckpt_id0,
             commit_ras0         => commit_ras0,
+            commit_btb0         => commit_btb0,
             commit_taken0       => commit_taken0,
             commit_pc0          => commit_pc0,
             commit_ghr0         => commit_ghr0,
@@ -197,6 +206,7 @@ begin
             commit_is_branch1   => commit_is_branch1,
             commit_ckpt_id1     => commit_ckpt_id1,
             commit_ras1         => commit_ras1,
+            commit_btb1         => commit_btb1,
             commit_taken1       => commit_taken1,
             commit_pc1          => commit_pc1,
             commit_ghr1         => commit_ghr1,

@@ -219,6 +219,7 @@ architecture rtl of talos_core is
 
     -- Commit Retirement Signals
     signal commit_ras0, commit_ras1 : ras_update_t;
+    signal commit_btb0, commit_btb1 : btb_update_t;
     signal commit_taken0, commit_taken1 : std_logic;
     signal commit_pc0, commit_pc1 : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal commit_ghr0, commit_ghr1 : std_logic_vector(9 downto 0);
@@ -347,7 +348,7 @@ begin
 
     -- 1. Front-End Subsystem
     u_front : entity work.talos_front_top
-        generic map (COMMITTED_RAS => true, COMMITTED_GHR => true)
+        generic map (COMMITTED_RAS => true, COMMITTED_GHR => true, COMMITTED_BTB => true)
         port map (
             clk                  => clk,
             rst_n                => rst_n,
@@ -367,7 +368,9 @@ begin
             resolve_is_call      => rs_alu_iss_pkt0.ras_update.push,
             resolve_is_return    => rs_alu_iss_pkt0.ras_update.pop,
             retire_ras0          => commit_ras0,
+            retire_btb0          => commit_btb0,
             retire_ras1          => commit_ras1,
+            retire_btb1          => commit_btb1,
             retire_branch0       => commit_val0 and commit_is_branch0,
             retire_taken0        => commit_taken0,
             retire_branch1       => commit_val1 and commit_is_branch1,
@@ -796,6 +799,7 @@ begin
             alloc_has_dest0      => rename_bundle(0).has_dest,
             alloc_is_store0      => rename_bundle(0).is_store,
             alloc_is_branch0     => rename_bundle(0).is_branch,
+            alloc_is_jump0       => rename_bundle(0).is_jump,
             alloc_ckpt_id0       => rename_bundle(0).ckpt_id,
             alloc_ras0           => rename_bundle(0).ras_update,
             alloc_ghr0           => rename_bundle(0).pred_ghr,
@@ -807,6 +811,7 @@ begin
             alloc_has_dest1      => rename_bundle(1).has_dest,
             alloc_is_store1      => rename_bundle(1).is_store,
             alloc_is_branch1     => rename_bundle(1).is_branch,
+            alloc_is_jump1       => rename_bundle(1).is_jump,
             alloc_ckpt_id1       => rename_bundle(1).ckpt_id,
             alloc_ras1           => rename_bundle(1).ras_update,
             alloc_ghr1           => rename_bundle(1).pred_ghr,
@@ -825,6 +830,7 @@ begin
             branch_mispred       => br_mispred_strobe,
             branch_actual_taken  => br_act_taken,
             branch_target_pc     => br_target_pc,
+            branch_predict_target => br_act_target,
             commit_val0          => commit_val0,
             commit_rd_arch0      => commit_rd_arch0,
             commit_rd_phys0      => commit_rd_phys0,
@@ -833,6 +839,7 @@ begin
             commit_is_branch0    => commit_is_branch0,
             commit_ckpt_id0      => commit_ckpt_id0,
             commit_ras0          => commit_ras0,
+            commit_btb0          => commit_btb0,
             commit_taken0        => commit_taken0,
             commit_pc0           => commit_pc0,
             commit_ghr0          => commit_ghr0,
@@ -844,6 +851,7 @@ begin
             commit_is_branch1    => commit_is_branch1,
             commit_ckpt_id1      => commit_ckpt_id1,
             commit_ras1          => commit_ras1,
+            commit_btb1          => commit_btb1,
             commit_taken1        => commit_taken1,
             commit_pc1           => commit_pc1,
             commit_ghr1          => commit_ghr1,

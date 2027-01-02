@@ -47,6 +47,8 @@ architecture sim of tb_talos_bpred is
     -- BTB signals
     signal btb_fetch_pc   : std_logic_vector(31 downto 0) := (others => '0');
     signal btb_hit        : std_logic;
+    signal btb_call, btb_return : std_logic;
+    signal btb_second_update : btb_update_t := BTB_UPDATE_ZERO;
     signal btb_target_pc  : std_logic_vector(31 downto 0);
     signal btb_update_val : std_logic := '0';
     signal btb_update_pc  : std_logic_vector(31 downto 0) := (others => '0');
@@ -113,13 +115,14 @@ begin
             fetch_pc         => btb_fetch_pc,
             hit              => btb_hit,
             target_pc        => btb_target_pc,
-            is_call          => open,
-            is_return        => open,
+            is_call          => btb_call,
+            is_return        => btb_return,
             update_valid     => btb_update_val,
             update_pc        => btb_update_pc,
             update_target    => btb_update_tgt,
             update_is_call   => '0',
-            update_is_return => '0'
+            update_is_return => '0',
+            second_update    => btb_second_update
         );
 
     u_ras : entity work.talos_ras
@@ -163,6 +166,39 @@ begin
         wait for 1 ns;
         assert btb_hit = '1' report "BTB should hit" severity failure;
         assert btb_target_pc = x"80000500" report "BTB target mismatch" severity failure;
+
+        -- Both new tags occupy the same set as the earlier entry.
+        btb_update_val<='1';btb_update_pc<=x"80000500";btb_update_tgt<=x"80001000";
+        btb_second_update<=('1',x"80000700",x"80002000",'0','1');
+        wait until rising_edge(clk);wait for 1 ns;
+        btb_update_val<='0';btb_second_update<=BTB_UPDATE_ZERO;
+        btb_fetch_pc<=x"80000500";wait for 1 ns;
+        assert btb_hit='1' and btb_target_pc=x"80001000"
+            report "Dual same-set retirement lost older target" severity failure;
+        btb_fetch_pc<=x"80000700";wait for 1 ns;
+        assert btb_hit='1' and btb_target_pc=x"80002000" and btb_return='1'
+            report "Dual same-set retirement lost younger target/hint" severity failure;
+        -- The younger update to an identical tag must be authoritative.
+        btb_update_val<='1';btb_update_pc<=x"80000700";btb_update_tgt<=x"80003000";
+        btb_second_update<=('1',x"80000700",x"80004000",'1','0');
+        wait until rising_edge(clk);wait for 1 ns;
+        btb_update_val<='0';btb_second_update<=BTB_UPDATE_ZERO;
+        assert btb_hit='1' and btb_target_pc=x"80004000" and btb_call='1' and btb_return='0'
+            report "Younger identical-tag target/hint not applied" severity failure;
+        btb_second_update<=('1',x"80000184",x"80005000",'0','0');
+        wait until rising_edge(clk);wait for 1 ns;btb_second_update<=BTB_UPDATE_ZERO;
+        btb_fetch_pc<=x"80000184";wait for 1 ns;
+        assert btb_hit='1' and btb_target_pc=x"80005000"
+            report "Lane-one-only target update lost" severity failure;
+
+        btb_update_val<='1';btb_update_pc<=x"80000020";btb_update_tgt<=x"80006000";
+        btb_second_update<=('1',x"80000040",x"80007000",'0','0');
+        wait until rising_edge(clk);wait for 1 ns;
+        btb_update_val<='0';btb_second_update<=BTB_UPDATE_ZERO;
+        btb_fetch_pc<=x"80000020";wait for 1 ns;
+        assert btb_hit='1' and btb_target_pc=x"80006000" report "First distinct set update lost" severity failure;
+        btb_fetch_pc<=x"80000040";wait for 1 ns;
+        assert btb_hit='1' and btb_target_pc=x"80007000" report "Second distinct set update lost" severity failure;
 
         -- 2. Test RAS Push and Pop
         ras_push_val  <= '1';

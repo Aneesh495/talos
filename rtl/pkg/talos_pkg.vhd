@@ -251,6 +251,12 @@ package talos_pkg is
         link : std_logic_vector(ADDR_WIDTH-1 downto 0);
     end record;
     constant RAS_UPDATE_ZERO : ras_update_t := ('0','0',(others=>'0'));
+    type btb_update_t is record
+        valid : std_logic;
+        pc, target : std_logic_vector(ADDR_WIDTH-1 downto 0);
+        is_call, is_return : std_logic;
+    end record;
+    constant BTB_UPDATE_ZERO : btb_update_t := ('0',(others=>'0'),(others=>'0'),'0','0');
     function return_stack_hint(op : branch_op_t; rd, rs1 : std_logic_vector(ARCH_REG_BITS-1 downto 0);
                                pc : std_logic_vector(ADDR_WIDTH-1 downto 0)) return ras_update_t;
 

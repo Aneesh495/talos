@@ -11,6 +11,7 @@ architecture sim of tb_talos_front_ras is
     signal rst_n, stall, train, call_hint, return_hint : std_logic := '0';
     signal train_pc, train_target, araddr : std_logic_vector(31 downto 0) := (others=>'0');
     signal arvalid, arready, rvalid, rready, rlast : std_logic := '0';
+    signal physical_first, physical_second : btb_update_t := BTB_UPDATE_ZERO;
     signal rdata : std_logic_vector(31 downto 0) := (others=>'0');
 begin
     clk<=not clk after 5 ns;
@@ -25,7 +26,24 @@ begin
         m_axi_araddr=>araddr,m_axi_arlen=>open,m_axi_arsize=>open,m_axi_arburst=>open,
         m_axi_arvalid=>arvalid,m_axi_arready=>arready,m_axi_rdata=>rdata,
         m_axi_rresp=>AXI4_RESP_OKAY,m_axi_rlast=>rlast,m_axi_rvalid=>rvalid,m_axi_rready=>rready);
+    committed_front : entity work.talos_front_top
+        generic map(COMMITTED_RAS=>true,COMMITTED_GHR=>true,COMMITTED_BTB=>true)
+        port map(
+            clk=>clk,rst_n=>rst_n,stall=>'1',flush=>'0',
+            trap_redirect_valid=>'0',trap_redirect_pc=>(others=>'0'),
+            branch_mispred_valid=>'0',branch_mispred_pc=>(others=>'0'),restore_tos=>(others=>'0'),
+            resolve_valid=>train,resolve_pc=>train_pc,resolve_target=>train_target,
+            resolve_ghr=>(others=>'0'),resolve_taken=>'1',resolve_mispred=>'0',
+            resolve_is_call=>call_hint,resolve_is_return=>return_hint,resolve_conditional=>'0',
+            retire_btb0=>physical_first,retire_btb1=>physical_second,
+            decode_pop_count=>0,fetch_bundle_out=>open,fetch_empty=>open,
+            m_axi_araddr=>open,m_axi_arlen=>open,m_axi_arsize=>open,m_axi_arburst=>open,
+            m_axi_arvalid=>open,m_axi_arready=>'0',m_axi_rdata=>(others=>'0'),
+            m_axi_rresp=>AXI4_RESP_OKAY,m_axi_rlast=>'0',m_axi_rvalid=>'0',m_axi_rready=>open);
     process
+        alias committed_target is << signal .tb_talos_front_ras.committed_front.btb_target : std_logic_vector(31 downto 0) >>;
+        alias committed_call is << signal .tb_talos_front_ras.committed_front.btb_is_call : std_logic >>;
+        alias committed_hit is << signal .tb_talos_front_ras.committed_front.btb_hit : std_logic >>;
         alias depth is << signal .tb_talos_front_ras.front.current_tos : std_logic_vector(4 downto 0) >>;
         alias top is << signal .tb_talos_front_ras.front.ras_pop_addr : std_logic_vector(31 downto 0) >>;
         alias pc is << signal .tb_talos_front_ras.front.fetch_pc : std_logic_vector(31 downto 0) >>;
@@ -48,6 +66,14 @@ begin
     begin
         stall<='1';tick;rst_n<='1';tick;
         train_pc<=x"00001000";train_target<=x"00002000";call_hint<='1';train<='1';tick;train<='0';
+        assert committed_hit='0' report "Execution-only resolution trained physical BTB before retirement" severity failure;
+        physical_first<=('1',x"00001000",x"00003000",'1','0');tick;physical_first<=BTB_UPDATE_ZERO;
+        assert committed_hit='1' and committed_target=x"00003000" and committed_call='1'
+            report "Physical retirement failed to install exact target and hint" severity failure;
+        -- A younger execute-only packet must not overwrite the committed target.
+        train<='1';tick;train<='0';
+        assert committed_hit='1' and committed_target=x"00003000"
+            report "Unretired resolution overwrote committed target" severity failure;
         for k in 0 to 3 loop tick; end loop;
         assert unsigned(depth)=0 report "Stalled BTB call pushed speculative return entries" severity failure;
         stall<='0';for k in 0 to 3 loop tick;end loop;

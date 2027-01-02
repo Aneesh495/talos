@@ -13,7 +13,7 @@ use work.talos_pkg.all;
 use work.talos_axi4_pkg.all;
 
 entity talos_front_top is
-    generic (COMMITTED_RAS : boolean := false; COMMITTED_GHR : boolean := false);
+    generic (COMMITTED_RAS : boolean := false; COMMITTED_GHR : boolean := false; COMMITTED_BTB : boolean := false);
     port (
         clk                  : in  std_logic;
         rst_n                : in  std_logic;
@@ -38,6 +38,7 @@ entity talos_front_top is
         resolve_is_return    : in  std_logic;
         resolve_conditional  : in std_logic := '1';
         retire_ras0, retire_ras1 : in ras_update_t := RAS_UPDATE_ZERO;
+        retire_btb0, retire_btb1 : in btb_update_t := BTB_UPDATE_ZERO;
         retire_branch0, retire_taken0 : in std_logic := '0';
         retire_branch1, retire_taken1 : in std_logic := '0';
         retire_pc0, retire_pc1 : in std_logic_vector(ADDR_WIDTH-1 downto 0) := (others=>'0');
@@ -75,6 +76,7 @@ architecture rtl of talos_front_top is
     signal btb_target     : std_logic_vector(ADDR_WIDTH-1 downto 0);
     signal btb_is_call    : std_logic;
     signal btb_is_return  : std_logic;
+    signal btb_first, btb_second : btb_update_t;
 
     -- Gshare predictor signals
     signal gshare_taken   : std_logic;
@@ -171,7 +173,10 @@ begin
             pc_redirected        => pc_redirected
         );
 
-    -- 2. Branch Target Buffer
+    -- 2. Branch Target Buffer: only committed packets train the physical core.
+    btb_first <= retire_btb0 when COMMITTED_BTB else
+        (resolve_valid,resolve_pc,resolve_target,resolve_is_call,resolve_is_return);
+    btb_second <= retire_btb1 when COMMITTED_BTB else BTB_UPDATE_ZERO;
     u_btb : entity work.talos_btb
         port map (
             clk              => clk,
@@ -181,11 +186,12 @@ begin
             target_pc        => btb_target,
             is_call          => btb_is_call,
             is_return        => btb_is_return,
-            update_valid     => resolve_valid,
-            update_pc        => resolve_pc,
-            update_target    => resolve_target,
-            update_is_call   => resolve_is_call,
-            update_is_return => resolve_is_return
+            update_valid     => btb_first.valid,
+            update_pc        => btb_first.pc,
+            update_target    => btb_first.target,
+            update_is_call   => btb_first.is_call,
+            update_is_return => btb_first.is_return,
+            second_update    => btb_second
         );
 
     -- 3. Gshare Direction Predictor

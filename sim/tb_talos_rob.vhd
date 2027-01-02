@@ -45,7 +45,9 @@ architecture sim of tb_talos_rob is
     signal cdb_bus        : cdb_bus_t := (others => CDB_ENTRY_ZERO);
 
     -- Commit interface
-    signal alloc_branch0,alloc_branch1,branch_resolved,branch_actual_taken : std_logic := '0';
+    signal alloc_branch0,alloc_branch1,alloc_jump0,alloc_jump1,branch_resolved,branch_actual_taken : std_logic := '0';
+    signal resolved_recovery,resolved_predict : std_logic_vector(31 downto 0):=(others=>'0');
+    signal retire_btb0,retire_btb1 : btb_update_t;
     signal resolved_index : std_logic_vector(4 downto 0) := (others=>'0');
     signal commit_branch0,commit_branch1,commit_taken0,commit_taken1 : std_logic;
     signal alloc_ghr0,alloc_ghr1 : std_logic_vector(9 downto 0) := (others=>'0');
@@ -80,6 +82,7 @@ begin
             alloc_has_dest0   => alloc_has_dest0,
             alloc_is_store0   => '0',
             alloc_is_branch0  => alloc_branch0,
+            alloc_is_jump0    => alloc_jump0,
             alloc_ckpt_id0    => (others => '0'),
             alloc_ras0        => alloc_ras0,
             alloc_ghr0        => alloc_ghr0,
@@ -91,6 +94,7 @@ begin
             alloc_has_dest1   => alloc_has_dest1,
             alloc_is_store1   => '0',
             alloc_is_branch1  => alloc_branch1,
+            alloc_is_jump1    => alloc_jump1,
             alloc_ckpt_id1    => (others => '0'),
             alloc_ras1        => alloc_ras1,
             alloc_ghr1        => alloc_ghr1,
@@ -103,7 +107,8 @@ begin
             branch_actual_taken => branch_actual_taken,
             branch_rob_idx    => resolved_index,
             branch_mispred    => '0',
-            branch_target_pc  => (others => '0'),
+            branch_target_pc  => resolved_recovery,
+            branch_predict_target=>resolved_predict,
             commit_val0       => commit_val0,
             commit_rd_arch0   => commit_rd_arch0,
             commit_rd_phys0   => commit_rd_phys0,
@@ -115,6 +120,7 @@ begin
             commit_ghr0       => retire_ghr0,
             commit_ckpt_id0   => open,
             commit_ras0       => commit_ras0,
+            commit_btb0=>retire_btb0,
             commit_val1       => commit_val1,
             commit_rd_arch1   => commit_rd_arch1,
             commit_rd_phys1   => commit_rd_phys1,
@@ -126,6 +132,7 @@ begin
             commit_ghr1       => retire_ghr1,
             commit_ckpt_id1   => open,
             commit_ras1       => commit_ras1,
+            commit_btb1=>retire_btb1,
             trap_val          => open,
             trap_pc           => open,
             trap_cause        => open,
@@ -217,10 +224,13 @@ begin
         alloc_ghr0<=std_logic_vector(to_unsigned(37,10)); alloc_ghr1<=std_logic_vector(to_unsigned(84,10));
         wait until rising_edge(clk); alloc_val0<='0'; alloc_val1<='0';
         branch_resolved<='1'; branch_actual_taken<='1'; resolved_index<=target_idx1;
+        resolved_recovery<=x"80000080";resolved_predict<=x"80000080";
         cdb_bus(0).valid<='1'; cdb_bus(0).rob_idx<=target_idx1;
         wait until rising_edge(clk); wait for 1 ns;
         assert commit_val0='0' and commit_val1='0' report "Younger branch outcome retired early" severity failure;
+        assert retire_btb0.valid='0' and retire_btb1.valid='0' report "Unretired branch exposed target update" severity failure;
         branch_actual_taken<='0'; resolved_index<=target_idx0;
+        resolved_recovery<=x"80000004";resolved_predict<=x"80000040";
         cdb_bus(0).rob_idx<=target_idx0;
         wait until rising_edge(clk); branch_resolved<='0'; cdb_bus<=(others=>CDB_ENTRY_ZERO); wait for 1 ns;
         assert commit_val0='1' and commit_val1='1' and commit_branch0='1' and commit_branch1='1'
@@ -228,9 +238,63 @@ begin
         assert commit_taken0='0' and commit_taken1='1' report "Out-of-order outcome capture corrupted retirement history" severity failure;
         assert retire_pc0=x"80000000" and retire_pc1=x"80000004" and unsigned(retire_ghr0)=37 and unsigned(retire_ghr1)=84
             report "ROB lost independent fetch-time predictor training keys" severity failure;
+        assert retire_btb0.valid='1' and retire_btb0.pc=x"80000000" and retire_btb0.target=x"80000040" and
+               retire_btb1.valid='1' and retire_btb1.pc=x"80000004" and retire_btb1.target=x"80000080"
+            report "Target packets lost order or confused not-taken target with recovery PC" severity failure;
         wait until rising_edge(clk); wait for 1 ns;
         assert commit_val0='0' and commit_val1='0' and commit_taken0='0' and commit_taken1='0'
             report "Idle ROB replayed a branch outcome" severity failure;
+        assert retire_btb0=BTB_UPDATE_ZERO and retire_btb1=BTB_UPDATE_ZERO
+            report "Idle ROB replayed target update" severity failure;
+
+        -- A resolved younger jump remains speculative until the older
+        -- instruction retires. A flush discards it, including its hint.
+        target_idx0:=alloc_idx0;target_idx1:=alloc_idx1;
+        alloc_branch0<='0';alloc_branch1<='0';alloc_jump1<='1';
+        alloc_ras1<=('1','0',x"80000008");alloc_val0<='1';alloc_val1<='1';
+        wait until rising_edge(clk);alloc_val0<='0';alloc_val1<='0';
+        branch_resolved<='1';branch_actual_taken<='1';resolved_index<=target_idx1;
+        resolved_recovery<=x"80000100";resolved_predict<=x"80000100";
+        wait until rising_edge(clk);wait for 1 ns;
+        assert retire_btb0.valid='0' and retire_btb1.valid='0'
+            report "Wrong-path jump trained before older instruction" severity failure;
+        branch_resolved<='0';flush<='1';wait until rising_edge(clk);wait for 1 ns;flush<='0';
+        assert retire_btb0=BTB_UPDATE_ZERO and retire_btb1=BTB_UPDATE_ZERO
+            report "Flushed speculative target escaped" severity failure;
+        alloc_jump1<='0';alloc_ras1<=RAS_UPDATE_ZERO;
+        -- On a fresh allocation an actual jump emits target metadata,
+        -- even though it is not a conditional Gshare training packet.
+        wait for 1 ns;target_idx0:=alloc_idx0;
+        alloc_jump0<='1';alloc_ras0<=('1','1',x"80000004");alloc_val0<='1';
+        wait until rising_edge(clk);alloc_val0<='0';
+        resolved_index<=target_idx0;branch_resolved<='1';
+        resolved_recovery<=x"80000200";resolved_predict<=x"80000200";
+        wait until rising_edge(clk);wait for 1 ns;branch_resolved<='0';
+        assert commit_val0='1' and commit_branch0='0' and retire_btb0.valid='1' and
+               retire_btb0.target=x"80000200" and retire_btb0.is_call='1' and retire_btb0.is_return='1'
+            report "Successfully retired jump did not emit both target and RAS hints" severity failure;
+        wait until rising_edge(clk);wait for 1 ns;
+        alloc_jump0<='0';alloc_ras0<=RAS_UPDATE_ZERO;
+        target_idx0:=alloc_idx0;alloc_branch0<='1';alloc_val0<='1';
+        wait until rising_edge(clk);alloc_val0<='0';
+        branch_resolved<='1';branch_actual_taken<='0';resolved_index<=target_idx0;
+        resolved_recovery<=x"80000004";resolved_predict<=x"80000042";
+        wait until rising_edge(clk);wait for 1 ns;branch_resolved<='0';
+        assert commit_val0='1' and retire_btb0.valid='0'
+            report "Non-taken unaligned target should not enter IALIGN32 BTB" severity failure;
+        wait until rising_edge(clk);wait for 1 ns;
+        -- A same-cycle precise fault overrides a resolved target.
+        target_idx0:=alloc_idx0;alloc_val0<='1';
+        wait until rising_edge(clk);alloc_val0<='0';
+        resolved_index<=target_idx0;branch_resolved<='1';resolved_predict<=x"80000300";
+        cdb_bus(0).valid<='1';cdb_bus(0).rob_idx<=target_idx0;
+        cdb_bus(0).exception<='1';cdb_bus(0).exc_cause<="00010";
+        wait until rising_edge(clk);wait for 1 ns;branch_resolved<='0';
+        cdb_bus<=(others=>CDB_ENTRY_ZERO);
+        assert commit_val0='0' and retire_btb0.valid='0'
+            report "Faulted branch emitted a target packet" severity failure;
+        flush<='1';wait until rising_edge(clk);wait for 1 ns;flush<='0';
+        assert retire_btb0=BTB_UPDATE_ZERO and retire_btb1=BTB_UPDATE_ZERO severity failure;
 
         report "[PASS] tb_talos_rob verification successful.";
         std.env.stop;
