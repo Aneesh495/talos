@@ -65,6 +65,7 @@ architecture rtl of talos_core is
 
     -- Rename Subsystem Signals
     signal stall_rename       : std_logic;
+    signal stall_decode       : std_logic;
     signal rename_ready       : std_logic;
     signal rename_bundle      : rename_bundle_t;
 
@@ -353,7 +354,7 @@ begin
         port map (
             clk                  => clk,
             rst_n                => rst_n,
-            stall                => stall_rename,
+            stall                => stall_decode,
             flush                => br_mispred_val or trap_redir_val or mem_order_viol,
             trap_redirect_valid  => trap_redir_val,
             trap_redirect_pc     => trap_redir_pc,
@@ -403,12 +404,16 @@ begin
             clk              => clk,
             rst_n            => rst_n,
             flush            => br_mispred_val or trap_redir_val or mem_order_viol,
-            stall            => stall_rename,
+            stall            => stall_decode,
             fetch_bundle     => fetch_bundle,
             fetch_empty      => fetch_empty,
             decode_pop_count => decode_pop_cnt,
             decode_bundle    => decode_bundle
         );
+
+    -- Decode must hold an unadmitted input, even when dispatch drains the
+    -- previous rename output. Do not feed this back as a downstream hold.
+    stall_decode <= stall_rename or not rename_ready;
 
     -- 3. Speculative Register Renaming
     u_rename : entity work.talos_rename_top

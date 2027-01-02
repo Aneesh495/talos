@@ -26,6 +26,7 @@ entity talos_free_list is
         alloc_tag0        : out std_logic_vector(TAG_BITS-1 downto 0);
         alloc_tag1        : out std_logic_vector(TAG_BITS-1 downto 0);
         alloc_ready       : out std_logic;
+        alloc_enable      : in  std_logic := '1';
 
         -- Commit Free Interface (Retirement Stage)
         commit_free_val0  : in  std_logic;
@@ -131,7 +132,7 @@ begin
                 -- 2. Allocate registers consumed at rename
                 -- All requested grants are consumed together, or none are.
                 -- Retirement frees are visible to allocation on the next cycle.
-                if alloc_ready = '1' then
+                if alloc_enable = '1' and alloc_ready = '1' then
                     if alloc_req0 = '1' then
                         mask_next(cand_tag0) := '0';
                     end if;

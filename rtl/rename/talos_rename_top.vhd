@@ -83,6 +83,8 @@ architecture rtl of talos_rename_top is
 
     -- Checkpoint Store signals
     signal ckpt_alloc_req   : std_logic;
+    signal ckpt_requested   : std_logic;
+    signal accept_input     : std_logic;
     signal ckpt_alloc_id    : std_logic_vector(CKPT_ID_BITS-1 downto 0);
     signal ckpt_ready       : std_logic;
     signal release_id_i     : std_logic_vector(CKPT_ID_BITS-1 downto 0);
@@ -106,13 +108,17 @@ architecture rtl of talos_rename_top is
 begin
 
     -- Free list allocation requests
-    alloc_req0 <= decode_bundle(0).valid and decode_bundle(0).has_dest and not stall;
-    alloc_req1 <= decode_bundle(1).valid and decode_bundle(1).has_dest and not stall;
+    -- Capacity is a property of the input bundle, independent of whether
+    -- the downstream stage is currently holding the previous output.
+    alloc_req0 <= decode_bundle(0).valid and decode_bundle(0).has_dest;
+    alloc_req1 <= decode_bundle(1).valid and decode_bundle(1).has_dest;
 
-    -- Checkpoint allocation: either instruction in the bundle is a branch
-    ckpt_alloc_req <= (decode_bundle(0).is_branch or decode_bundle(1).is_branch) and not stall and not retire_recovery_mode;
-
-    rename_ready <= fl_alloc_ready and (ckpt_ready or not ckpt_alloc_req);
+    ckpt_requested <= ((decode_bundle(0).valid and decode_bundle(0).is_branch) or
+                       (decode_bundle(1).valid and decode_bundle(1).is_branch)) and
+                       not retire_recovery_mode;
+    rename_ready <= fl_alloc_ready and (ckpt_ready or not ckpt_requested);
+    accept_input <= rename_ready and not stall and not flush and not rollback_valid;
+    ckpt_alloc_req <= ckpt_requested and accept_input;
 
     -- A redirect generated at retirement invalidates every younger entry,
     -- so rebuild from the committed map including commits on this edge.
@@ -155,6 +161,7 @@ begin
             alloc_tag0       => alloc_tag0,
             alloc_tag1       => alloc_tag1,
             alloc_ready      => fl_alloc_ready,
+            alloc_enable     => accept_input,
             commit_free_val0 => commit_val0,
             commit_free_tag0 => commit_old_phys0,
             commit_free_val1 => commit_val1,
@@ -169,7 +176,7 @@ begin
         port map (
             clk                => clk,
             rst_n              => rst_n,
-            ren_req0           => decode_bundle(0).valid and not stall,
+            ren_req0           => decode_bundle(0).valid and accept_input,
             rs1_arch0          => decode_bundle(0).rs1_arch,
             rs2_arch0          => decode_bundle(0).rs2_arch,
             rd_arch0           => decode_bundle(0).rd_arch,
@@ -180,7 +187,7 @@ begin
             rs2_phys0          => rs2_phys0,
             rs2_ready0         => rs2_ready0,
             old_rd_phys0       => old_rd_phys0,
-            ren_req1           => decode_bundle(1).valid and not stall,
+            ren_req1           => decode_bundle(1).valid and accept_input,
             rs1_arch1          => decode_bundle(1).rs1_arch,
             rs2_arch1          => decode_bundle(1).rs2_arch,
             rd_arch1           => decode_bundle(1).rd_arch,
@@ -248,7 +255,11 @@ begin
         elsif rising_edge(clk) then
             if flush = '1' or rollback_valid = '1' then
                 out_bundle_reg <= (others => RENAME_PKT_ZERO);
-            elsif stall = '0' then
+            elsif stall = '0' and accept_input = '0' then
+                -- Dispatch consumed the previous output; an input without
+                -- all required resources stays in decode, not in this register.
+                out_bundle_reg <= (others => RENAME_PKT_ZERO);
+            elsif accept_input = '1' then
                 -- Way 0
                 if decode_bundle(0).valid = '1' then
                     out_bundle_reg(0).valid       <= '1';
