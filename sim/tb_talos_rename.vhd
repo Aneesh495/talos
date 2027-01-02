@@ -410,7 +410,7 @@ begin
         small_restore_mask <= x"11";
         wait until rising_edge(clk);
         wait for 1 ns;
-        verify(bank_mask = (127 => '1', 64 => '1', others => '0') and small_mask = x"10",
+        verify(bank_mask = (127 => '1', 126 downto 65 => '0', 64 => '1', 63 downto 0 => '0') and small_mask = x"10",
             "Rollback restores configured masks but excludes physical zero");
 
         report "Integrated rename admission failures: " & natural'image(errors);
