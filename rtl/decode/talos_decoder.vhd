@@ -376,8 +376,35 @@ begin
                         end if;
                     end if;
 
-                when OPC_LOAD_FP | OPC_STORE_FP =>
-                    pkt.illegal_op := '1';
+                when OPC_LOAD_FP =>
+                    if ENABLE_FP_SUBSET and funct3=FUNCT3_LW then
+                        pkt.fu_type := FU_MEM;
+                        pkt.mem_op := MEM_LW;
+                        pkt.fp_mem := '1';
+                        pkt.is_load := '1';
+                        pkt.use_imm := '1';
+                        pkt.imm := imm_i;
+                        pkt.rs2_arch := (others=>'0');
+                        pkt.rs3_arch := (others=>'0');
+                        pkt.rd_arch := '1' & rd;
+                        pkt.has_dest := '1';
+                    else
+                        pkt.illegal_op := '1';
+                    end if;
+                when OPC_STORE_FP =>
+                    if ENABLE_FP_SUBSET and funct3=FUNCT3_SW then
+                        pkt.fu_type := FU_MEM;
+                        pkt.mem_op := MEM_SW;
+                        pkt.fp_mem := '1';
+                        pkt.is_store := '1';
+                        pkt.use_imm := '1';
+                        pkt.imm := imm_s;
+                        pkt.rs2_arch := '1' & rs2;
+                        pkt.rs3_arch := (others=>'0');
+                        pkt.rd_arch := (others=>'0');
+                    else
+                        pkt.illegal_op := '1';
+                    end if;
 
                 when others =>
                     pkt.illegal_op := '1';

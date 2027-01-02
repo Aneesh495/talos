@@ -118,8 +118,16 @@ begin
         check_fp_illegal(x"00105153");
         check_fp_illegal(x"D0108053");
         check_fp_illegal(x"18100153");
-        check_fp_illegal(x"0020A187");
-        check_fp_illegal(x"0030A027");
+        instr<=x"0020A187"; wait for 2 ns;
+        assert packet.illegal_op='1' and fp_packet.illegal_op='0' and fp_packet.fp_mem='1' and
+               fp_packet.fu_type=FU_MEM and fp_packet.mem_op=MEM_LW and
+               unsigned(fp_packet.rs1_arch)=1 and unsigned(fp_packet.rd_arch)=35 and
+               fp_packet.has_dest='1' severity failure;
+        instr<=x"0030A027"; wait for 2 ns;
+        assert packet.illegal_op='1' and fp_packet.illegal_op='0' and fp_packet.fp_mem='1' and
+               fp_packet.mem_op=MEM_SW and unsigned(fp_packet.rs2_arch)=35 and
+               unsigned(fp_packet.rs1_arch)=1 and fp_packet.has_dest='0' severity failure;
+        check_fp_illegal(x"0020B187");
         instr<=x"003021F3"; wait for 2 ns;
         assert packet.illegal_op='1' and fp_packet.is_csr='1' and fp_packet.illegal_op='0' severity failure;
         fetch_bundle(0).valid<='1'; fetch_bundle(0).instr<=x"00300093";

@@ -278,6 +278,7 @@ begin
                     out_bundle_reg(0).mem_op      <= decode_bundle(0).mem_op;
                     out_bundle_reg(0).fpu_op      <= decode_bundle(0).fpu_op;
                     out_bundle_reg(0).fp_rm       <= decode_bundle(0).fp_rm;
+                    out_bundle_reg(0).fp_mem      <= decode_bundle(0).fp_mem;
                     out_bundle_reg(0).rs1_phys    <= rs1_phys0;
                     out_bundle_reg(0).rs1_ready   <= rs1_ready0;
                     out_bundle_reg(0).rs2_phys    <= rs2_phys0;
@@ -321,6 +322,7 @@ begin
                     out_bundle_reg(1).mem_op      <= decode_bundle(1).mem_op;
                     out_bundle_reg(1).fpu_op      <= decode_bundle(1).fpu_op;
                     out_bundle_reg(1).fp_rm       <= decode_bundle(1).fp_rm;
+                    out_bundle_reg(1).fp_mem      <= decode_bundle(1).fp_mem;
                     out_bundle_reg(1).rs1_phys    <= rs1_phys1;
                     out_bundle_reg(1).rs1_ready   <= rs1_ready1;
                     out_bundle_reg(1).rs2_phys    <= rs2_phys1;

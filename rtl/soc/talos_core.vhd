@@ -468,10 +468,13 @@ begin
     begin
         packets := rename_bundle;
         for i in packets'range loop
-            if packets(i).valid='1' and packets(i).fu_type=FU_FPU then
+            if packets(i).valid='1' and (packets(i).fu_type=FU_FPU or packets(i).fp_mem='1') then
                 if fp_active='0' or (packets(i).fp_rm="111" and unsigned(fp_frm)>4) then
                     packets(i).fu_type := FU_ALU0;
                     packets(i).illegal_op := '1';
+                    packets(i).is_load := '0';
+                    packets(i).is_store := '0';
+                    packets(i).fp_mem := '0';
                     packets(i).rs1_phys := (others=>'0');
                     packets(i).rs2_phys := (others=>'0');
                     packets(i).rs3_phys := (others=>'0');
