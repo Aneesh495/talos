@@ -30,6 +30,8 @@ entity talos_csr is
         csr_wdata   : in  std_logic_vector(XLEN-1 downto 0);
         csr_op      : in  std_logic_vector(1 downto 0); -- 01: Write, 10: Set, 11: Clear
         csr_rdata   : out std_logic_vector(XLEN-1 downto 0);
+        fp_active   : out std_logic := '0';
+        fp_frm      : out std_logic_vector(2 downto 0) := (others=>'0');
 
         -- Hardware Trap Notification
         trap_in_val : in  std_logic;
@@ -95,6 +97,9 @@ begin
     timer_pending <= mstatus_reg(3) and mie_reg(7) and timer_int;
     sw_pending <= mstatus_reg(3) and mie_reg(3) and sw_int;
     int_pending <= ext_pending or timer_pending or sw_pending;
+
+    fp_active <= '1' when ENABLE_FP_STATE and mstatus_reg(14 downto 13)/="00" else '0';
+    fp_frm <= frm_reg when ENABLE_FP_STATE else (others=>'0');
 
     -- Only successful retirement of an FP operation can accrue status.
     -- The experimental bank remains disabled by default; no F instruction

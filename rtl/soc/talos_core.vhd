@@ -14,6 +14,7 @@ use work.talos_rv32_pkg.all;
 use work.talos_axi4_pkg.all;
 
 entity talos_core is
+    generic (ENABLE_FP_SUBSET : boolean := false);
     port (
         clk         : in  std_logic;
         rst_n       : in  std_logic;
@@ -68,6 +69,9 @@ architecture rtl of talos_core is
     signal stall_decode       : std_logic;
     signal rename_ready       : std_logic;
     signal rename_bundle      : rename_bundle_t;
+    signal effective_bundle   : rename_bundle_t;
+    signal fp_active          : std_logic;
+    signal fp_frm             : std_logic_vector(2 downto 0);
 
     -- Dispatch Unit Signals
     signal rob_has_space1     : std_logic;
@@ -266,7 +270,11 @@ begin
          rs_alu_iss_pkt0.imm(18 downto 14) /= "00000") else '0';
     csr_access_illegal <= '1' when rs_alu_iss_pkt0.is_csr = '1' and
         rs_alu_iss_pkt0.imm(13 downto 12) /= "00" and
-        (not csr_implemented(rs_alu_iss_pkt0.imm(11 downto 0)) or
+        ((not csr_implemented(rs_alu_iss_pkt0.imm(11 downto 0)) and
+          not (ENABLE_FP_SUBSET and fp_active='1' and
+               (rs_alu_iss_pkt0.imm(11 downto 0)=CSR_FFLAGS or
+                rs_alu_iss_pkt0.imm(11 downto 0)=CSR_FRM or
+                rs_alu_iss_pkt0.imm(11 downto 0)=CSR_FCSR))) or
          (rs_alu_iss_pkt0.imm(11 downto 10) = "11" and csr_write_requested = '1'))
         else '0';
     csr_write_en <= '1' when rs_alu_iss_val0 = '1' and rs_alu_iss_pkt0.is_csr = '1' and
@@ -404,6 +412,7 @@ begin
 
     -- 2. Dual-Issue Decode Stage
     u_decode : entity work.talos_decode_stage
+        generic map (ENABLE_FP_SUBSET => ENABLE_FP_SUBSET)
         port map (
             clk              => clk,
             rst_n            => rst_n,
@@ -449,13 +458,41 @@ begin
             rename_bundle       => rename_bundle
         );
 
+    -- Resolve the execution class and dynamic rounding only after older
+    -- serialized CSR operations have committed. An FP instruction decoded
+    -- speculatively with FS off must not acquire an FP completion. Keep any
+    -- allocated rename mapping for precise trap rollback, but remove its
+    -- source dependencies and route the exception through ALU lane zero.
+    process(all)
+        variable packets : rename_bundle_t;
+    begin
+        packets := rename_bundle;
+        for i in packets'range loop
+            if packets(i).valid='1' and packets(i).fu_type=FU_FPU then
+                if fp_active='0' or (packets(i).fp_rm="111" and unsigned(fp_frm)>4) then
+                    packets(i).fu_type := FU_ALU0;
+                    packets(i).illegal_op := '1';
+                    packets(i).rs1_phys := (others=>'0');
+                    packets(i).rs2_phys := (others=>'0');
+                    packets(i).rs3_phys := (others=>'0');
+                    packets(i).rs1_ready := '1';
+                    packets(i).rs2_ready := '1';
+                    packets(i).rs3_ready := '1';
+                elsif packets(i).fp_rm="111" then
+                    packets(i).fp_rm := fp_frm;
+                end if;
+            end if;
+        end loop;
+        effective_bundle <= packets;
+    end process;
+
     -- 4. Dual-Issue Dispatch Unit
     u_dispatch : entity work.talos_dispatch
         port map (
             clk              => clk,
             rst_n            => rst_n,
             flush            => br_mispred_val or trap_redir_val or mem_order_viol,
-            rename_bundle    => rename_bundle,
+            rename_bundle    => effective_bundle,
             stall_rename     => stall_rename,
             rob_has_space2   => rob_has_space2 and csr_dispatch_ok,
             rob_has_space1   => rob_has_space1 and csr_dispatch_ok,
@@ -805,36 +842,37 @@ begin
 
     -- 18. Commit Subsystem (ROB + CSR Bank + Trap Arbiter)
     u_commit : entity work.talos_commit_top
+        generic map (ENABLE_FP_STATE => ENABLE_FP_SUBSET)
         port map (
             clk                  => clk,
             rst_n                => rst_n,
             flush                => br_mispred_val or mem_order_viol,
             alloc_val0           => rob_alloc_val0,
-            alloc_pc0            => rename_bundle(0).pc,
-            alloc_rd_arch0       => rename_bundle(0).rd_arch,
-            alloc_rd_phys0       => rename_bundle(0).rd_phys,
-            alloc_old_phys0      => rename_bundle(0).old_rd_phys,
-            alloc_has_dest0      => rename_bundle(0).has_dest,
-            alloc_is_fpu0        => bool_to_sl(rename_bundle(0).fu_type = FU_FPU),
-            alloc_is_store0      => rename_bundle(0).is_store,
-            alloc_is_branch0     => rename_bundle(0).is_branch,
-            alloc_is_jump0       => rename_bundle(0).is_jump,
-            alloc_ckpt_id0       => rename_bundle(0).ckpt_id,
-            alloc_ras0           => rename_bundle(0).ras_update,
-            alloc_ghr0           => rename_bundle(0).pred_ghr,
+            alloc_pc0            => effective_bundle(0).pc,
+            alloc_rd_arch0       => effective_bundle(0).rd_arch,
+            alloc_rd_phys0       => effective_bundle(0).rd_phys,
+            alloc_old_phys0      => effective_bundle(0).old_rd_phys,
+            alloc_has_dest0      => effective_bundle(0).has_dest,
+            alloc_is_fpu0        => bool_to_sl(effective_bundle(0).fu_type = FU_FPU),
+            alloc_is_store0      => effective_bundle(0).is_store,
+            alloc_is_branch0     => effective_bundle(0).is_branch,
+            alloc_is_jump0       => effective_bundle(0).is_jump,
+            alloc_ckpt_id0       => effective_bundle(0).ckpt_id,
+            alloc_ras0           => effective_bundle(0).ras_update,
+            alloc_ghr0           => effective_bundle(0).pred_ghr,
             alloc_val1           => rob_alloc_val1,
-            alloc_pc1            => rename_bundle(1).pc,
-            alloc_rd_arch1       => rename_bundle(1).rd_arch,
-            alloc_rd_phys1       => rename_bundle(1).rd_phys,
-            alloc_old_phys1      => rename_bundle(1).old_rd_phys,
-            alloc_has_dest1      => rename_bundle(1).has_dest,
-            alloc_is_fpu1        => bool_to_sl(rename_bundle(1).fu_type = FU_FPU),
-            alloc_is_store1      => rename_bundle(1).is_store,
-            alloc_is_branch1     => rename_bundle(1).is_branch,
-            alloc_is_jump1       => rename_bundle(1).is_jump,
-            alloc_ckpt_id1       => rename_bundle(1).ckpt_id,
-            alloc_ras1           => rename_bundle(1).ras_update,
-            alloc_ghr1           => rename_bundle(1).pred_ghr,
+            alloc_pc1            => effective_bundle(1).pc,
+            alloc_rd_arch1       => effective_bundle(1).rd_arch,
+            alloc_rd_phys1       => effective_bundle(1).rd_phys,
+            alloc_old_phys1      => effective_bundle(1).old_rd_phys,
+            alloc_has_dest1      => effective_bundle(1).has_dest,
+            alloc_is_fpu1        => bool_to_sl(effective_bundle(1).fu_type = FU_FPU),
+            alloc_is_store1      => effective_bundle(1).is_store,
+            alloc_is_branch1     => effective_bundle(1).is_branch,
+            alloc_is_jump1       => effective_bundle(1).is_jump,
+            alloc_ckpt_id1       => effective_bundle(1).ckpt_id,
+            alloc_ras1           => effective_bundle(1).ras_update,
+            alloc_ghr1           => effective_bundle(1).pred_ghr,
             rob_has_space1       => rob_has_space1,
             rob_has_space2       => rob_has_space2,
             rob_empty            => rob_empty,
@@ -880,6 +918,8 @@ begin
             csr_wdata            => csr_write_data,
             csr_op               => rs_alu_iss_pkt0.imm(13 downto 12),
             csr_rdata            => csr_rdata,
+            fp_active            => fp_active,
+            fp_frm               => fp_frm,
             mret_val             => mret_retired,
             ext_int              => ext_int,
             timer_int            => timer_int,
