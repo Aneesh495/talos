@@ -115,3 +115,15 @@ Expected values are derived from exact integer quotient/remainder rounding,
 with nearest-even encodings cross-checked against an independent binary32
 conversion. This improves the standalone unit only; F is still absent from
 MISA and decoded FP instructions still trap.
+
+## Standalone comparison exception semantics
+
+FEQ.S is a quiet comparison: an unordered operand yields false, with NV
+only for a signaling NaN. FLT.S and FLE.S signal NV for either quiet or
+signaling NaNs and also return false. Ordinary ordered comparisons keep
+the existing sign/magnitude ordering and treat both signed zero encodings
+as numerically equal. The native testbench exercises 29 independent
+comparison cases, including NaN position/sign, signaling versus quiet
+NaNs, signed zeros, negative ordering, subnormals and infinities.
+This does not expose an architectural floating-point CSR or enable F
+instructions in the decoder.

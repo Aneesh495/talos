@@ -265,6 +265,45 @@ begin
                 " signed word-to-float checks failed" severity failure;
         report "Signed word-to-float checks passed: " & integer'image(conversion_cases);
 
+
+        conversion_cases := 0;
+        conversion_failures := 0;
+        -- Ordered comparisons distinguish quiet equality from signaling
+        -- relational operations; signed zeroes compare equal.
+        check_signed_cvt(x"7FC00000", RM_RNE, x"00000000", "00000", x"3F800000", FPU_FEQ);
+        check_signed_cvt(x"3F800000", RM_RNE, x"00000000", "00000", x"FFC00000", FPU_FEQ);
+        check_signed_cvt(x"7FC00000", RM_RNE, x"00000000", "00000", x"7FC00000", FPU_FEQ);
+        check_signed_cvt(x"7F800001", RM_RNE, x"00000000", "10000", x"3F800000", FPU_FEQ);
+        check_signed_cvt(x"3F800000", RM_RNE, x"00000000", "10000", x"FF800001", FPU_FEQ);
+        check_signed_cvt(x"7FC00000", RM_RNE, x"00000000", "10000", x"7F800001", FPU_FEQ);
+        check_signed_cvt(x"7FC00000", RM_RNE, x"00000000", "10000", x"3F800000", FPU_FLT);
+        check_signed_cvt(x"3F800000", RM_RNE, x"00000000", "10000", x"FFC00000", FPU_FLT);
+        check_signed_cvt(x"7FC00000", RM_RNE, x"00000000", "10000", x"3F800000", FPU_FLE);
+        check_signed_cvt(x"3F800000", RM_RNE, x"00000000", "10000", x"FF800001", FPU_FLE);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000001", "00000", x"80000000", FPU_FEQ);
+        check_signed_cvt(x"80000000", RM_RNE, x"00000001", "00000", x"00000000", FPU_FEQ);
+        check_signed_cvt(x"80000000", RM_RNE, x"00000000", "00000", x"00000000", FPU_FLT);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000000", "00000", x"80000000", FPU_FLT);
+        check_signed_cvt(x"80000000", RM_RNE, x"00000001", "00000", x"00000000", FPU_FLE);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000001", "00000", x"80000000", FPU_FLE);
+        check_signed_cvt(x"3F800000", RM_RNE, x"00000001", "00000", x"3F800000", FPU_FEQ);
+        check_signed_cvt(x"3F800000", RM_RNE, x"00000000", "00000", x"BF800000", FPU_FEQ);
+        check_signed_cvt(x"BF800000", RM_RNE, x"00000001", "00000", x"3F800000", FPU_FLT);
+        check_signed_cvt(x"C0000000", RM_RNE, x"00000001", "00000", x"BF800000", FPU_FLT);
+        check_signed_cvt(x"BF800000", RM_RNE, x"00000000", "00000", x"C0000000", FPU_FLT);
+        check_signed_cvt(x"C0000000", RM_RNE, x"00000001", "00000", x"C0000000", FPU_FLE);
+        check_signed_cvt(x"FF800000", RM_RNE, x"00000001", "00000", x"80000001", FPU_FLT);
+        check_signed_cvt(x"7F7FFFFF", RM_RNE, x"00000001", "00000", x"7F800000", FPU_FLT);
+        check_signed_cvt(x"7F800000", RM_RNE, x"00000001", "00000", x"7F800000", FPU_FEQ);
+        check_signed_cvt(x"FF800000", RM_RNE, x"00000000", "00000", x"7F800000", FPU_FEQ);
+        check_signed_cvt(x"80000001", RM_RNE, x"00000001", "00000", x"80000000", FPU_FLT);
+        check_signed_cvt(x"00000000", RM_RNE, x"00000001", "00000", x"00000001", FPU_FLT);
+        check_signed_cvt(x"00000001", RM_RNE, x"00000000", "00000", x"00000000", FPU_FLE);
+        assert conversion_failures = 0
+            report integer'image(conversion_failures) & " of " & integer'image(conversion_cases) &
+                " comparison checks failed" severity failure;
+        report "FP comparison checks passed: " & integer'image(conversion_cases);
+
         report "[PASS] tb_talos_fpu verification successful.";
         std.env.stop;
     end process;
