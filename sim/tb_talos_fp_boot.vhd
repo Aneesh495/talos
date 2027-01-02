@@ -29,14 +29,16 @@ architecture sim of tb_talos_fp_boot is
         x"05500993", x"30029073", x"0426A027", x"30002A73", x"0406A387", x"30002AF3", x"C0038B53", x"0406A007",
         x"C0000BD3", x"00102C73", x"0506A507", x"0546A587", x"0586A607", x"05C6A687", x"28250753", x"00102CF3",
         x"283597D3", x"28B50853", x"28D608D3", x"28C69953", x"00102D73", x"0010D073", x"E0058DD3", x"20C589D3",
-        x"20C59A53", x"20C9AAD3", x"E0099E53", x"F00D8053", x"E0000ED3", x"E0051F53", x"00102FF3", x"0000006F",
+        x"20C59A53", x"20C9AAD3", x"E0099E53", x"F00D8053", x"E0000ED3", x"E0051F53", x"00102FF3", x"0640006F",
         x"34202773", x"341027F3", x"00478813", x"34181073", x"30200073", x"00000013", x"00000013", x"00000013",
         x"00000013", x"00000013", x"00000013", x"00000013", x"00000013", x"00000013", x"00000013", x"00000013",
-        x"00000013", x"00000013", x"00000013", x"00000013", x"7FC12345", x"7F800001", x"80000000", x"00000000");
+        x"00000013", x"00000013", x"00000013", x"00000013", x"7FC12345", x"7F800001", x"80000000", x"00000000",
+        x"FFF00093", x"D010FBD3", x"C01B8153", x"4F8001B7", x"FFF18193", x"F0018C53", x"C01C0253", x"BF0002B7", x"F0028CD3", x"00105073", x"C01C9353", x"001023F3", x"00215073", x"C01CF453", x"001024F3", x"30102573", x"0000006F");
     constant expected_regs : regnums_t := (1, 13, 13, 14, 15, 16, 5, 1, 2, 32, 33, 34,
         35, 6, 7, 8, 9, 9, 36, 10, 37, 11, 12, 14,
         15, 16, 17, 18, 19, 20, 39, 21, 22, 32, 23, 24,
-        42,43,44,45,46,25,47,48,49,50,26,27,51,52,53,28,32,29,30,31);
+        42,43,44,45,46,25,47,48,49,50,26,27,51,52,53,28,32,29,30,31,
+        1, 55, 2, 3, 3, 56, 4, 5, 57, 6, 7, 8, 9, 10);
     constant expected : words_t := (x"80000000", x"80000000", x"80000100", x"00000002", x"8000000C", x"80000010",
         x"00002000", x"00000003", x"00000002", x"40400000", x"40000000", x"40A00000",
         x"40C00000", x"00000005", x"00000006", x"00000001", x"01000000", x"01000001",
@@ -44,7 +46,8 @@ architecture sim of tb_talos_fp_boot is
         x"8000006C", x"80000070", x"00000001", x"40001100", x"00000055", x"00002000", x"40A00000", x"80006000", x"00000005", x"40A00000", x"00000005", x"00000001",
         x"7FC12345", x"7F800001", x"80000000", x"00000000", x"40A00000", x"00000001", x"40C00000",
         x"7FC00000", x"80000000", x"00000000", x"00000011",
-        x"7F800001", x"FF800001", x"7F800001", x"7F800001", x"00000100", x"7F800001", x"7F800001", x"00000200", x"00000001");
+        x"7F800001", x"FF800001", x"7F800001", x"7F800001", x"00000100", x"7F800001", x"7F800001", x"00000200", x"00000001",
+        x"FFFFFFFF", x"4F800000", x"FFFFFFFF", x"4F800000", x"4F7FFFFF", x"4F7FFFFF", x"FFFFFF00", x"BF000000", x"BF000000", x"00000000", x"00000001", x"00000000", x"00000011", x"40001100");
     signal redirects : natural := 0;
 
 begin
@@ -81,7 +84,7 @@ begin
         for i in 0 to 3500 loop exit when done; tick; end loop;
         assert done and boot_fetch report "Physical FP program did not retire" severity failure;
         assert redirects=4 report "Expected exactly two traps and two MRET redirects" severity failure;
-        report "[PASS] tb_talos_fp_boot physical BRAM scalar FP instructions, precise FS/frm traps, min/max, raw sign/move/classification and flags";
+        report "[PASS] tb_talos_fp_boot physical BRAM scalar FP instructions, precise FS/frm traps, min/max, raw sign/move/classification, unsigned conversion and flags";
         stop;
     end process;
     process(clk)

@@ -136,7 +136,12 @@ begin
         check_fp_illegal(x"28102153");
         check_fp_illegal(x"28107153");
         check_fp_illegal(x"00105153");
-        check_fp_illegal(x"D0108053");
+        check_fp_illegal(x"D0208053");
+        check_fp_illegal(x"C0208353");
+        check_fp(x"D0108053",FPU_CVT_S_WU,1,0,32,'1',"000");
+        check_fp(x"C0110353",FPU_CVT_WU_S,34,0,6,'1',"000");
+        check_fp(x"C0110053",FPU_CVT_WU_S,34,0,0,'0',"000");
+        check_fp(x"D014F253",FPU_CVT_S_WU,9,0,36,'1',"111");
         check_fp_illegal(x"18100153");
         instr<=x"0020A187"; wait for 2 ns;
         assert packet.illegal_op='1' and fp_packet.illegal_op='0' and fp_packet.fp_mem='1' and

@@ -34,8 +34,8 @@ addresses similarly become illegal before rename or at actual execution.
 
 With the opt-in generic, decode distinguishes integer architectural indexes
 0–31 from floating indexes 32–63. Even f0 is a real destination, unlike x0.
-The subset supports FADD.S, FSUB.S, FMUL.S, FCVT.W.S, FCVT.S.W with signed
-integer operands, FEQ.S, FLT.S, FLE.S, FMIN.S, FMAX.S, FSGNJ.S, FSGNJN.S, FSGNJX.S, FMV.X.W, FMV.W.X, FCLASS.S, FLW and FSW. All other F encodings
+The subset supports FADD.S, FSUB.S, FMUL.S, FCVT.W.S, FCVT.S.W, FCVT.WU.S, FCVT.S.WU with signed and unsigned
+word operands, FEQ.S, FLT.S, FLE.S, FMIN.S, FMAX.S, FSGNJ.S, FSGNJN.S, FSGNJX.S, FMV.X.W, FMV.W.X, FCLASS.S, FLW and FSW. All other F encodings
 remain illegal. FP and CSR work is serialized at the relevant dispatch
 boundaries: committed FS and frm are consulted before execution, static
 rounding modes 0–4 are accepted, dynamic mode uses committed frm, and
@@ -46,8 +46,7 @@ arithmetic status is associated with the matching reorder-buffer entry and
 accrues only at successful retirement; an FP load marks FS dirty only when
 its floating destination retires, and an FP store does not itself change FS.
 No incomplete F capability bit is enabled. Remaining operations include
-unsigned conversions, division, square root, fused operations, sign injection,
-classification and moves; complete F and IEEE-754 conformance
+division, square root and fused operations; complete F and IEEE-754 conformance
 remain unverified.
 
 ## Reference emulator
@@ -248,3 +247,7 @@ quiet/signaling NaNs and reads back unchanged NX. Reserved selectors and
 nonzero unary rs2 fields are rejected. These are subset guarantees, not
 a claim of complete F support.
 
+
+## Unsigned word conversion
+
+`FCVT.WU.S` rounds the finite input before checking the unsigned range 0 through 2^32−1. Negative inputs that round to zero are valid (NX if inexact); negative rounded integers outside the range return zero with NV, while positive overflow and NaNs return all ones with NV. Invalid suppresses NX. `FCVT.S.WU` uses the raw unsigned magnitude, including bit 31; rounding can carry the result to exactly 2^32. Both directions use the same five static rounding modes as signed conversion and the resolved committed `frm` for dynamic mode. The 33-bit magnitude, guard, sticky, and retained parity ensure exact boundary checks without host integer overflow. The native 200-vector set covers all rounding modes, signed zeros, edge subnormals, half ties, infinities, NaNs and unsigned high-bit inputs. The physical boot uses both static and dynamic conversions, exact high-bit words, a rounded negative half and independently observed exception flags. Reserved conversion selectors remain illegal.
