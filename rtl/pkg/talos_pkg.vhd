@@ -201,6 +201,7 @@ package talos_pkg is
         is_store    : std_logic;
         is_fpu      : std_logic;
         is_csr      : std_logic;
+        is_fence    : std_logic;
         has_dest    : std_logic;
         pred_taken  : std_logic;
         pred_target : std_logic_vector(ADDR_WIDTH-1 downto 0);
@@ -233,6 +234,7 @@ package talos_pkg is
         is_store    => '0',
         is_fpu      => '0',
         is_csr      => '0',
+        is_fence    => '0',
         has_dest    => '0',
         pred_taken  => '0',
         pred_target => (others => '0'),
@@ -289,6 +291,7 @@ package talos_pkg is
         is_load      : std_logic;
         is_store     : std_logic;
         is_csr       : std_logic;
+        is_fence     : std_logic;
         pred_taken   : std_logic;
         pred_target  : std_logic_vector(ADDR_WIDTH-1 downto 0);
         pred_ghr    : std_logic_vector(9 downto 0);
@@ -328,6 +331,7 @@ package talos_pkg is
         is_load      => '0',
         is_store     => '0',
         is_csr       => '0',
+        is_fence     => '0',
         pred_taken   => '0',
         pred_target  => (others => '0'),
         pred_ghr    => (others => '0'),

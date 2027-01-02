@@ -303,8 +303,20 @@ begin
                 -- Memory Fences (OPC_MISC_MEM)
                 -- -------------------------------------------------------------
                 when OPC_MISC_MEM =>
-                    pkt.fu_type := FU_ALU0;
-                    pkt.alu_op  := ALU_ADD; -- Treat as NOP in execution
+                    -- Base FENCE is a local ordering boundary. Pred/succ
+                    -- and reserved register fields do not create dependencies.
+                    if funct3 = "000" then
+                        pkt.fu_type := FU_ALU0;
+                        pkt.alu_op := ALU_ADD;
+                        pkt.is_fence := '1';
+                        pkt.has_dest := '0';
+                        pkt.rs1_arch := (others=>'0');
+                        pkt.rs2_arch := (others=>'0');
+                        pkt.rd_arch := (others=>'0');
+                    else
+                        -- FENCE.I and other unimplemented MISC-MEM forms trap.
+                        pkt.illegal_op := '1';
+                    end if;
 
                 -- -------------------------------------------------------------
                 -- Floating-Point Operations (OPC_OP_FP, OPC_LOAD_FP, OPC_STORE_FP)

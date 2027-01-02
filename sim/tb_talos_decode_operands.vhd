@@ -63,8 +63,15 @@ begin
         check_illegal(x"0050B823","Reserved store width");
         check_illegal(x"00002463","Reserved branch funct3");
         check_illegal(x"00000000","Unallocated zero word");
+        check(x"0330000F",0,0,"FENCE rw,rw");
+        assert packet.is_fence='1' and packet.is_csr='0' and packet.has_dest='0' severity failure;
+        check(x"033F8F8F",0,0,"FENCE reserved register fields ignored");
+        assert packet.is_fence='1' and packet.is_csr='0' and packet.has_dest='0' and
+            unsigned(packet.rd_arch)=0 severity failure;
+        check_illegal(x"0000100F","Unimplemented FENCE.I");
+        check_illegal(x"0000700F","Reserved MISC-MEM funct3");
         assert failures=0 report integer'image(failures) & " incorrect decoded integer controls" severity failure;
-        report "[PASS] tb_talos_decode_operands 15 source-role and ten reserved-encoding cases";
+        report "[PASS] tb_talos_decode_operands 17 source-role and twelve reserved-encoding cases";
         stop;
     end process;
 end architecture;

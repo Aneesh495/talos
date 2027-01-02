@@ -102,7 +102,7 @@ begin
                 elsif not f1 then
                     -- ALU1 only executes non-branch instructions
                     if rs_entries(i).fu_type /= FU_BRANCH and rs_entries(i).fu_type /= FU_CSR and rs_entries(i).instr_fault = '0' and
-                       rs_entries(i).illegal_op = '0' then
+                       rs_entries(i).illegal_op = '0' and rs_entries(i).is_fence = '0' then
                         i1 := i;
                         f1 := true;
                     end if;
