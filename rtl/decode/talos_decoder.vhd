@@ -92,11 +92,16 @@ begin
 
                     case funct3 is
                         when FUNCT3_ADD_SUB => pkt.alu_op := ALU_ADD;
-                        when FUNCT3_SLL     => pkt.alu_op := ALU_SLL;
+                        when FUNCT3_SLL     =>
+                            pkt.alu_op := ALU_SLL;
+                            if funct7 /= FUNCT7_BASE then pkt.illegal_op := '1'; end if;
                         when FUNCT3_SLT     => pkt.alu_op := ALU_SLT;
                         when FUNCT3_SLTU    => pkt.alu_op := ALU_SLTU;
                         when FUNCT3_XOR     => pkt.alu_op := ALU_XOR;
                         when FUNCT3_SRL_SRA =>
+                            if funct7 /= FUNCT7_BASE and funct7 /= FUNCT7_ALT then
+                                pkt.illegal_op := '1';
+                            end if;
                             if funct7(5) = '1' then
                                 pkt.alu_op := ALU_SRA;
                             else
@@ -128,8 +133,14 @@ begin
                             when others        => pkt.illegal_op := '1';
                         end case;
                     else
-                        -- Standard Base ALU
+                        -- Standard Base ALU: the alternate funct7 is defined
+                        -- only for SUB and SRA, not other integer operations.
                         pkt.fu_type := FU_ALU0;
+                        if funct7 /= FUNCT7_BASE and
+                           not (funct7 = FUNCT7_ALT and
+                                (funct3 = FUNCT3_ADD_SUB or funct3 = FUNCT3_SRL_SRA)) then
+                            pkt.illegal_op := '1';
+                        end if;
                         case funct3 is
                             when FUNCT3_ADD_SUB =>
                                 if funct7(5) = '1' then
@@ -209,6 +220,7 @@ begin
                     pkt.has_dest  := bool_to_sl(rd /= "00000");
 
                 when OPC_JALR =>
+                    if funct3 /= "000" then pkt.illegal_op := '1'; end if;
                     pkt.rs2_arch := (others => '0'); -- I-format immediate, not rs2
                     pkt.fu_type   := FU_BRANCH;
                     pkt.br_op     := BR_JALR;
@@ -340,6 +352,15 @@ begin
                     pkt.illegal_op := '1';
 
             end case;
+        end if;
+
+        if instr_valid='1' and pkt.illegal_op='1' then
+            -- Illegal encodings occupy a real ROB entry but are not normal
+            -- ALU, branch, memory, CSR or FPU operations. They have no source
+            -- dependencies, destination allocation or speculative side effects.
+            pkt := DECODE_PKT_ZERO;
+            pkt.valid := '1'; pkt.pc := pc; pkt.instr := instr;
+            pkt.fu_type := FU_ALU0; pkt.illegal_op := '1';
         end if;
 
         if instr_valid='1' and instr_fault='1' then

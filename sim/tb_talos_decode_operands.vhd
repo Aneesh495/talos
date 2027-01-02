@@ -29,7 +29,10 @@ begin
         procedure check_illegal(word : std_logic_vector(31 downto 0); label_text : string) is
         begin
             instr<=word; wait for 2 ns;
-            if packet.valid/='1' or packet.illegal_op/='1' then
+            if packet.valid/='1' or packet.illegal_op/='1' or packet.fu_type/=FU_ALU0 or
+               packet.has_dest/='0' or packet.is_branch/='0' or packet.is_jump/='0' or
+               packet.is_load/='0' or packet.is_store/='0' or unsigned(packet.rs1_arch)/=0 or
+               unsigned(packet.rs2_arch)/=0 then
                 failures:=failures+1;
                 report label_text & " reserved encoding accepted" severity warning;
             end if;

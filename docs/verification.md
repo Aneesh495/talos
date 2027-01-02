@@ -13,7 +13,7 @@ The verification environment for Talos employs a multi-tiered validation methodo
 |                                                                             |
 |   +--------------------------+       +----------------------------------+   |
 |   | VHDL-2008 Testbenches    |       | C++20 Architectural Reference  |   |
-|   | (33 RTL & System TBs)   |       | (RV32IMF Target Reference) |   |
+|   | (34 RTL & System TBs)   |       | (RV32IMF Target Reference) |   |
 |   +--------------------------+       +----------------------------------+   |
 |                |                                      |                     |
 |                | Simulation Waveforms & Traces        | Golden Cycle Trace  |
@@ -36,7 +36,7 @@ The verification environment for Talos employs a multi-tiered validation methodo
 
 ## 2. VHDL Unit and Integration Testbenches
 
-The test suite in `sim/` contains 33 dedicated self-checking VHDL testbenches compiled and simulated with `nvc`:
+The test suite in `sim/` contains 34 dedicated self-checking VHDL testbenches compiled and simulated with `nvc`:
 
 | Testbench | Target Module | Scope of Verification |
 |:---|:---|:---|
@@ -46,11 +46,12 @@ The test suite in `sim/` contains 33 dedicated self-checking VHDL testbenches co
 | `tb_talos_irq.vhd` | Machine interrupt qualification | Cause encoding and interrupt eligibility. |
 | `tb_talos_irq_boot.vhd` | Physical core/BRAM | Timer interrupt at committed store boundary. |
 | `tb_talos_irq_branch.vhd` | Physical core/BRAM | External interrupt after taken-branch recovery. |
-| `tb_talos_decode_operands.vhd` | Integer decoder | Fifteen literal RV32 integer and CSR encodings verify genuine versus immediate source fields. |
+| `tb_talos_decode_operands.vhd` | Integer decoder | Fifteen literal source-role and six reserved integer encoding controls. |
 | `tb_talos_branch_squash.vhd` | Physical core/ROM/BRAM | Actual younger jump resolves before a divide-dependent older branch; the older target trains at retirement and the squashed jump never trains. |
 | `tb_talos_committed_ras.vhd` | Physical core/ROM/BRAM | Nested calls, committed return-stack links and resumed return targets. |
 | `tb_talos_front_ras.vhd` | Physical fetch front end | Accepted prediction, refill and redirect stalls, retirement-qualified target and replacement metadata. |
 | `tb_talos_load_alignment.vhd` | Physical core/BRAM | Precise data alignment traps and aligned load controls. |
+| `tb_talos_integer_illegal.vhd` | Physical core/ROM/BRAM | Reserved shift, ALU and indirect-jump encodings trap with exact cause and PC; links and destination registers remain unchanged. |
 | `tb_talos_instruction_alignment.vhd` | Physical core/BRAM | Precise taken instruction-address alignment traps and aligned controls. |
 | `tb_talos_instruction_access_fault.vhd` | Physical core/AXI fabric | Instruction fetch DECERR and resumed execution. |
 | `tb_talos_branch_history.vhd` | Physical core/BRAM | Conditional branch history, checkpoints and two-lane fetch. |
@@ -134,7 +135,7 @@ These files are not currently compiled or executed by the standard native workfl
 The Python regression runner uses NVC to analyze `tools/harness/rtl.f` in a fresh work library before compiling, elaborating, and running each selected testbench:
 
 ```bash
-# Run all 33 VHDL testbenches
+# Run all 34 VHDL testbenches
 python3 tools/harness/runner.py --suite=all
 
 # Run specific functional group
