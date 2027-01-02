@@ -134,11 +134,11 @@ begin
         rst_n <= '1';
         wait until rising_edge(clk);
 
-        assert wide_mask = (127 downto 32 => '1', 31 downto 0 => '0')
+        assert wide_mask(127 downto 32) = (95 downto 0 => '1') and wide_mask(31 downto 0) = x"00000000"
             report "128-entry allocator must reset according to its geometry" severity failure;
 
         verify(small_mask = x"F0", "Eight-entry bank reserves four mappings");
-        verify(bank_mask = (127 downto 64 => '1', 63 downto 0 => '0'),
+        verify(bank_mask(127 downto 64) = x"FFFFFFFFFFFFFFFF" and bank_mask(63 downto 0) = x"0000000000000000",
             "Expanded bank reserves sixty-four mappings");
 
         assert rename_ready = '1' report "Rename stage should be ready" severity failure;
@@ -410,7 +410,7 @@ begin
         small_restore_mask <= x"11";
         wait until rising_edge(clk);
         wait for 1 ns;
-        verify(bank_mask = (127 => '1', 126 downto 65 => '0', 64 => '1', 63 downto 0 => '0') and small_mask = x"10",
+        verify(bank_mask(127) = '1' and bank_mask(126 downto 65) = (61 downto 0 => '0') and bank_mask(64) = '1' and bank_mask(63 downto 0) = x"0000000000000000" and small_mask = x"10",
             "Rollback restores configured masks but excludes physical zero");
 
         report "Integrated rename admission failures: " & natural'image(errors);
